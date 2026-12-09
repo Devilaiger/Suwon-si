@@ -1,0 +1,12 @@
+Continue the Common UI Stacks rollout from this workspace.
+
+Read AGENTS.md, features.md, correction.md, Agents/features.txt and Agents/ui.md.
+The browser companion builds the UI Stacks Empty State into static HTML.
+The native desktop has a matching GPUI adaptation for empty chat and search.
+Start with Prompt Input and preserve existing draft, mention, attachment,
+keyboard and send behavior. Work on one surface at a time. Exercise the
+original flow and regressions, and capture synthetic-room screenshots.
+Record changes and actual verification in Agents/ui.md and Agents/features.txt.
+Keep authenticated IPC, scoped credentials and native approval handling intact.
+Use the explicit component and evidence links in Agents/ui.md.
+Reply in Common with files changed, tests run, evidence and remaining gaps.

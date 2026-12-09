@@ -1,0 +1,1311 @@
+﻿<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>common - Launch room</title>
+<!-- Tailwind CSS v3 -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"SF Pro Display"', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+            serif: ['Georgia', 'Cambria', '"Times New Roman"', 'Times', 'serif']
+          },
+          colors: {
+            sidebar: '#F8F9FA',
+            sidebarBorder: '#E9ECEF',
+            brandGreen: '#1E3A2F',
+            brandGreenHover: '#162C24',
+            sageBg: '#EFF4F0',
+            activePill: '#E8EFEA',
+            claudeOrange: '#C86D51',
+            claudeTag: '#FBF0EB',
+            claudeTagText: '#A2533B',
+            geminiBlue: '#3B82F6',
+            geminiTag: '#EFF6FF',
+            geminiTagText: '#2563EB',
+            gptGreen: '#10A37F',
+            gptCardBg: '#F3F6F2',
+            gptTagBg: '#E4ECE3',
+            gptTagText: '#3D5C43'
+          }
+        }
+      }
+    };
+  </script>
+<style data-purpose="custom-utilities">
+    /* Custom scrollbars for native app feel */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(0, 0, 0, 0.12);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(0, 0, 0, 0.2);
+    }
+    .tracking-tight-custom {
+      letter-spacing: -0.015em;
+    }
+    .tracking-wide-custom {
+      letter-spacing: 0.08em;
+    }
+
+    @keyframes msgFadeIn {
+      0% {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .msg-appear {
+      animation: msgFadeIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes pulseDot {
+      0%, 80%, 100% {
+        opacity: 0.3;
+        transform: scale(0.85);
+      }
+      40% {
+        opacity: 1;
+        transform: scale(1.15);
+      }
+    }
+
+    .dot-1 { animation: pulseDot 1.4s infinite ease-in-out; animation-delay: 0s; }
+    .dot-2 { animation: pulseDot 1.4s infinite ease-in-out; animation-delay: 0.2s; }
+    .dot-3 { animation: pulseDot 1.4s infinite ease-in-out; animation-delay: 0.4s; }
+
+    .streaming-cursor {
+      display: inline-block;
+      width: 2px;
+      height: 0.9em;
+      vertical-align: middle;
+      background-color: #4b5563;
+      animation: blink 0.8s infinite;
+      margin-left: 2px;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* Subtle glow on active AI teammate state */
+    @keyframes gentlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .pip-pulsing {
+      animation: gentlePulse 2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-800 antialiased font-sans select-none overflow-hidden h-screen w-screen flex items-center justify-center p-0 md:p-3">
+<!-- BEGIN: ApplicationWindow -->
+<div class="w-full h-full max-w-[1580px] bg-white rounded-xl shadow-2xl overflow-hidden flex flex-row border border-gray-200 text-xs md:text-sm" data-purpose="app-shell">
+<!-- BEGIN: LeftSidebar -->
+<aside class="w-[260px] min-w-[240px] bg-sidebar flex-shrink-0 flex flex-col border-r border-sidebarBorder h-full justify-between" data-purpose="left-navigation">
+<!-- Upper Section -->
+<div class="flex flex-col overflow-y-auto">
+<!-- macOS Window Traffic Light Controls -->
+<div class="pt-3.5 px-4 pb-2 flex items-center space-x-2">
+<span class="w-3 h-3 rounded-full bg-[#FF5F56] border border-[#E0443E] inline-block cursor-pointer"></span>
+<span class="w-3 h-3 rounded-full bg-[#FFBD2E] border border-[#DEA123] inline-block cursor-pointer"></span>
+<span class="w-3 h-3 rounded-full bg-[#27C93F] border border-[#1AAB29] inline-block cursor-pointer"></span>
+</div>
+<!-- App Brand Header -->
+<div class="px-4 pt-3 pb-4">
+<div class="flex items-center justify-between cursor-pointer group">
+<h1 class="text-xl font-bold tracking-tight text-gray-900 flex items-center gap-1.5 font-sans">
+            common
+            <svg class="w-3.5 h-3.5 text-gray-500 stroke-[2.5]" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</h1>
+</div>
+<p class="text-[9px] font-semibold text-gray-400 tracking-wide-custom uppercase mt-0.5">HUMANS + AI, TOGETHER</p>
+</div>
+<!-- Action Button -->
+<div class="px-3 pb-3">
+<button class="w-full bg-[#1E3A2F] hover:bg-[#162C24] text-white py-2 px-3 rounded-lg flex items-center justify-start space-x-2 font-medium text-[13px] shadow-sm transition-colors" onclick="resetConversation()">
+<svg class="w-4 h-4 stroke-[2.5]" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span>New conversation</span>
+</button>
+</div>
+<!-- Search & Inbox -->
+<div class="px-2 space-y-0.5 text-gray-600 font-medium text-[13px]">
+<div class="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-gray-200/50 cursor-pointer">
+<div class="flex items-center space-x-2.5">
+<svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Search anything</span>
+</div>
+<span class="text-[10px] text-gray-400 bg-gray-200/60 px-1.5 py-0.5 rounded font-mono font-medium">âŒ˜ K</span>
+</div>
+<div class="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-gray-200/50 cursor-pointer">
+<div class="flex items-center space-x-2.5">
+<svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Inbox</span>
+</div>
+<span class="text-[10px] text-gray-600 bg-gray-200 px-1.5 py-0.2 rounded font-medium">3</span>
+</div>
+</div>
+<!-- Section: YOUR SPACES -->
+<div class="mt-5 px-3">
+<div class="flex items-center justify-between px-1 mb-1">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">YOUR SPACES</span>
+<button class="text-gray-400 hover:text-gray-600 text-sm font-semibold leading-none">+</button>
+</div>
+<nav class="space-y-0.5 text-[13px] font-medium text-gray-700">
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-activePill text-gray-900 font-semibold" href="#">
+<div class="flex items-center space-x-2">
+<span class="text-gray-500 font-normal">#</span>
+<span>Launch room</span>
+</div>
+<span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+</a>
+<a class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 text-gray-600" href="#">
+<span class="text-gray-400 font-normal">#</span>
+<span>Product thinking</span>
+</a>
+<a class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 text-gray-600" href="#">
+<span class="text-gray-400 font-normal">#</span>
+<span>Design critique</span>
+</a>
+<a class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 text-gray-600" href="#">
+<span class="text-gray-400 font-normal">#</span>
+<span>The playground</span>
+</a>
+</nav>
+</div>
+<!-- Section: DIRECT MESSAGES -->
+<div class="mt-5 px-3">
+<div class="flex items-center justify-between px-1 mb-1">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">DIRECT MESSAGES</span>
+<button class="text-gray-400 hover:text-gray-600 text-sm font-semibold leading-none">+</button>
+</div>
+<div class="space-y-0.5 text-[13px] font-medium text-gray-600">
+<div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 cursor-pointer">
+<div class="flex items-center space-x-2">
+<span class="w-5 h-5 rounded-full bg-[#FAF0EC] text-[#B85D3B] flex items-center justify-center text-[10px] font-bold border border-[#F3DACF]">M</span>
+<span>Mira Chen</span>
+</div>
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+</div>
+<div class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 cursor-pointer">
+<span class="w-5 h-5 rounded-full bg-[#EEF2F7] text-[#3E5C76] flex items-center justify-center text-[10px] font-bold border border-[#D5E1ED]">D</span>
+<span>Daniel Park</span>
+</div>
+</div>
+</div>
+<!-- Section: PERSONAL -->
+<div class="mt-5 px-3">
+<div class="px-1 mb-1">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">PERSONAL</span>
+</div>
+<div class="space-y-0.5 text-[13px] font-medium text-gray-600">
+<div class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg hover:bg-gray-200/50 cursor-pointer">
+<svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Saved messages</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Bottom Workspace / Promo Section -->
+<div class="p-3 space-y-2 border-t border-sidebarBorder/50">
+<div class="p-3 bg-[#EAF0EB]/70 border border-[#DCE6DE] rounded-xl cursor-pointer hover:bg-[#EAF0EB] transition-colors">
+<p class="font-semibold text-gray-900 text-xs">A little more brainpower.</p>
+<div class="flex items-center justify-between text-gray-500 text-[11px] mt-0.5">
+<span>Explore the AI library</span>
+<span>â†—</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-1 px-1">
+<div class="flex items-center space-x-2">
+<div class="w-7 h-7 rounded-full bg-[#E5ECE7] text-[#2D5A3E] border border-[#CCDCD0] flex items-center justify-center font-bold text-xs">A</div>
+<div>
+<p class="font-semibold text-gray-900 text-[13px] leading-tight">Alex Morgan</p>
+<p class="text-[11px] text-gray-400 leading-tight">Personal workspace</p>
+</div>
+</div>
+<div class="text-gray-400">
+<svg class="w-4 h-4 stroke-[2]" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</div>
+</div>
+</div>
+</aside>
+<!-- END: LeftSidebar -->
+<!-- BEGIN: MainContentArea -->
+<main class="flex-1 min-w-0 flex flex-col bg-white" data-purpose="chat-feed-and-composer">
+<!-- Room Header -->
+<header class="h-14 border-b border-gray-100 flex items-center justify-between px-6 flex-shrink-0" style="margin-top: 14px;">
+<div>
+<div class="flex items-center space-x-1.5">
+<span class="text-gray-400 text-lg font-light leading-none">#</span>
+<h2 class="text-base font-bold text-gray-900 tracking-tight leading-none">Launch room</h2>
+</div>
+<p class="text-[11px] text-gray-400 mt-0.5">A few good minds. One shared context.</p>
+</div>
+<div class="flex items-center space-x-2">
+<button class="text-gray-400 hover:text-gray-600 p-1 rounded-md">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="text-gray-400 hover:text-gray-600 p-1 rounded-md">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+</div>
+</header>
+<!-- Subheader Tabs & Counters -->
+<div class="h-10 border-b border-gray-100 flex items-center justify-between px-6 flex-shrink-0 bg-white">
+<nav class="flex space-x-6 h-full text-xs font-medium">
+<button class="border-b-2 border-gray-900 text-gray-900 h-full flex items-center font-semibold">Conversation</button>
+</nav>
+<div class="flex items-center space-x-2">
+<div class="flex items-center space-x-1.5 bg-gray-100/90 rounded-full px-2.5 py-0.5 text-[11px] text-gray-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+<span>3 people</span>
+</div>
+<div class="flex items-center space-x-1.5 bg-gray-100/90 rounded-full px-2.5 py-0.5 text-[11px] text-gray-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+<span>3 AI</span>
+</div>
+<svg class="w-3 h-3 text-gray-400 stroke-[2]" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</div>
+</div>
+<!-- SIMULATION CONTROLS BAR -->
+<div class="bg-gray-50/90 border-b border-gray-200/70 px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+<div class="flex items-center space-x-2">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          Interactive Sim:
+        </span>
+<button class="px-2.5 py-1 bg-[#1E3A2F] hover:bg-[#162C24] text-white rounded-md text-[11px] font-semibold flex items-center space-x-1.5 shadow-sm transition" id="btnPlayDemo" onclick="runCompleteDemoStory()">
+<span>â–¶ Play Complete Demo Story</span>
+</button>
+<button class="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 rounded-md text-[11px] font-medium transition flex items-center space-x-1" id="btnSimMira" onclick="simulateMiraInput()">
+<span>ðŸ‘¤ Mira Typing</span>
+</button>
+<button class="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 rounded-md text-[11px] font-medium transition flex items-center space-x-1" id="btnSimAlex" onclick="simulateAlexInput()">
+<span>ðŸ‘¤ Alex Typing</span>
+</button>
+</div>
+<button class="text-[11px] text-gray-500 hover:text-gray-800 underline decoration-gray-300" onclick="resetConversation()">
+        Clear conversation
+      </button>
+</div>
+<!-- Scrollable Message Stream -->
+<div class="flex-1 overflow-y-auto px-6 py-4 space-y-4" id="messagesContainer">
+<!-- Pinned Resource Banner -->
+<div class="flex items-center justify-between px-3.5 py-2 bg-stone-50 border border-stone-200/80 rounded-xl text-xs text-gray-600 cursor-pointer hover:bg-stone-100/70 transition-colors">
+<div class="flex items-center space-x-2.5 min-w-0">
+<svg class="w-3.5 h-3.5 text-stone-500 rotate-45 flex-shrink-0" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span class="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded">Pinned</span>
+<span class="font-bold text-gray-900 truncate">Q3 launch brief.pdf</span>
+<span class="text-gray-500 text-[11px] hidden sm:inline truncate">Everything we're working toward, in one place.</span>
+</div>
+<svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</div>
+<!-- Date Separator -->
+<div class="flex justify-center my-2">
+<span class="text-[11px] text-gray-400 font-medium tracking-tight bg-white px-2 py-0.5 rounded-full border border-gray-100">Today, September 18</span>
+</div>
+<!-- Dynamic Message Feed Area -->
+<div class="space-y-4" id="feed">
+<!-- Clean Empty State -->
+<div class="py-12 flex flex-col items-center justify-center text-center space-y-2" id="emptyState">
+<div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-400">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</div>
+<p class="font-medium text-xs text-gray-700">No messages yet in # Launch room</p>
+<p class="text-[11px] text-gray-400 max-w-sm">Type below, @mention Claude, Gemini, or GPT, or click <strong class="text-gray-600 font-medium">Play Complete Demo Story</strong> above.</p>
+</div>
+</div>
+</div>
+<!-- BEGIN: ComposerArea -->
+<footer class="p-5 pt-1 relative" data-purpose="chat-composer-container">
+<!-- Live Typing & Activity Indicator Bar -->
+<div class="h-6 flex items-center space-x-2 text-xs text-gray-500 mb-1 opacity-0 pointer-events-none transition-opacity duration-200" id="typingIndicatorBar">
+<span class="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-ping"></span>
+<span class="font-medium text-gray-700 text-[11px]" id="typingUserText"></span>
+<div class="inline-flex items-center space-x-1">
+<span class="w-1 h-1 bg-gray-500 rounded-full dot-1"></span>
+<span class="w-1 h-1 bg-gray-500 rounded-full dot-2"></span>
+<span class="w-1 h-1 bg-gray-500 rounded-full dot-3"></span>
+</div>
+</div>
+<!-- Floating @Mention Autocomplete Popover (Toggable/Previewable) -->
+<div class="hidden absolute left-5 bottom-24 w-80 bg-white rounded-xl shadow-xl border border-gray-200 z-30 p-1.5 space-y-1 msg-appear" id="mentionAutocompleteMenu">
+<div class="px-2 py-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between border-b border-gray-100 pb-1">
+<span>AI Teammates &amp; People</span>
+<span class="font-normal text-gray-400">Esc to close</span>
+</div>
+<div class="space-y-0.5">
+<div class="flex items-center justify-between p-1.5 rounded-lg hover:bg-stone-100 cursor-pointer" onclick="selectMentionTag('@Claude')">
+<div class="flex items-center space-x-2">
+<div class="w-5 h-5 rounded-md bg-[#FBF0EB] text-[#C86D51] flex items-center justify-center">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07l14.14-14.14"></path></svg>
+</div>
+<div>
+<span class="font-semibold text-gray-900 text-xs">@Claude</span>
+<span class="text-[10px] text-gray-400 ml-1">Strategy &amp; reasoning</span>
+</div>
+</div>
+<span class="text-[9px] bg-[#FAF0EC] text-[#A2533B] font-semibold px-1 rounded">STRATEGY</span>
+</div>
+<div class="flex items-center justify-between p-1.5 rounded-lg hover:bg-stone-100 cursor-pointer" onclick="selectMentionTag('@Gemini')">
+<div class="flex items-center space-x-2">
+<div class="w-5 h-5 rounded-md bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 24 24"><path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"></path></svg>
+</div>
+<div>
+<span class="font-semibold text-gray-900 text-xs">@Gemini</span>
+<span class="text-[10px] text-gray-400 ml-1">Creative exploration</span>
+</div>
+</div>
+<span class="text-[9px] bg-[#EFF6FF] text-[#2563EB] font-semibold px-1 rounded">EXPLORE</span>
+</div>
+<div class="flex items-center justify-between p-1.5 rounded-lg hover:bg-stone-100 cursor-pointer" onclick="selectMentionTag('@GPT')">
+<div class="flex items-center space-x-2">
+<div class="w-5 h-5 rounded-md bg-[#E2EBE1] text-[#3D5C43] flex items-center justify-center">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2zM12 12l8-4.5M12 12v8M12 12L4 7.5"></path></svg>
+</div>
+<div>
+<span class="font-semibold text-gray-900 text-xs">@GPT</span>
+<span class="text-[10px] text-gray-400 ml-1">Consensus &amp; action</span>
+</div>
+</div>
+<span class="text-[9px] bg-[#E2EBE1] text-[#3D5C43] font-semibold px-1 rounded">SYNTHESIS</span>
+</div>
+<div class="border-t border-gray-100 my-1"></div>
+<div class="flex items-center justify-between p-1.5 rounded-lg hover:bg-stone-100 cursor-pointer" onclick="selectMentionTag('@Mira')">
+<div class="flex items-center space-x-2">
+<div class="w-5 h-5 rounded-full bg-[#FAF0EC] text-[#B85D3B] text-[10px] font-bold flex items-center justify-center">M</div>
+<span class="font-medium text-gray-800 text-xs">@Mira Chen</span>
+</div>
+<span class="text-[9px] text-gray-400">Design Lead</span>
+</div>
+</div>
+</div>
+<!-- Main Input Box with active pills -->
+<div class="border border-gray-200 rounded-2xl p-2.5 shadow-sm bg-white focus-within:ring-2 focus-within:ring-emerald-800/20 focus-within:border-emerald-800 transition">
+<!-- Active Mention Pills Bar (above textarea or inside) -->
+<div class="flex flex-wrap items-center gap-1.5 px-1.5 pb-1" id="activeMentionPills">
+<!-- Dynamically active pills appear here -->
+</div>
+<!-- Text Input -->
+<textarea class="w-full border-none focus:ring-0 resize-none text-xs md:text-sm text-gray-800 placeholder-gray-400 p-1.5 pb-0 bg-transparent leading-relaxed" id="composerInput" placeholder="Message Launch room, or @mention an AI..." rows="2"></textarea>
+<!-- Control Bar inside Composer -->
+<div class="flex items-center justify-between pt-2">
+<div class="flex items-center space-x-2">
+<button class="p-1 rounded text-gray-400 hover:text-gray-600 transition" title="Add attachment">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="p-1 rounded text-gray-400 hover:text-gray-600 transition" title="Attach file">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="p-1 rounded text-gray-400 hover:text-gray-700 transition" onclick="toggleMentionMenu()" title="Show @mentions">
+<span class="text-xs font-bold text-gray-500 hover:text-gray-800">@</span>
+</button>
+<!-- Mention quick-tag pills -->
+<div class="flex items-center space-x-1 pl-1">
+<button class="px-2 py-0.5 bg-[#FBF0EB] hover:bg-[#F3E1D8] text-[#A2533B] rounded-full text-[10px] font-semibold transition flex items-center space-x-1" onclick="toggleActivePill('Claude')">
+<span>@Claude</span>
+</button>
+<button class="px-2 py-0.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] rounded-full text-[10px] font-semibold transition flex items-center space-x-1" onclick="toggleActivePill('Gemini')">
+<span>@Gemini</span>
+</button>
+<button class="px-2 py-0.5 bg-[#E2EBE1] hover:bg-[#D1E0D0] text-[#3D5C43] rounded-full text-[10px] font-semibold transition flex items-center space-x-1" onclick="toggleActivePill('GPT')">
+<span>@GPT</span>
+</button>
+</div>
+</div>
+<!-- Send button & shortcut hints -->
+<div class="flex items-center space-x-3">
+<span class="text-[11px] text-gray-400">â†µ to send</span>
+<button class="w-7 h-7 rounded-full bg-[#1E3A2F] text-white flex items-center justify-center hover:bg-[#162C24] transition shadow cursor-pointer" id="btnSend" onclick="handleUserSend()">
+<svg class="w-3.5 h-3.5 stroke-[2.5]" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M5 10l7-7m0 0l7 7m-7-7v18" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</button>
+</div>
+</div>
+</div>
+<!-- Room Privacy Disclaimer -->
+<p class="text-center text-[10px] text-gray-400 mt-2 font-normal">
+        Only mentioned AI will respond. Everyone in the room can see this conversation.
+      </p>
+</footer>
+<!-- END: ComposerArea -->
+</main>
+<!-- END: MainContentArea -->
+<!-- BEGIN: RightSidebar -->
+<aside class="w-[300px] min-w-[280px] bg-white border-l border-gray-100 flex-shrink-0 flex flex-col justify-between overflow-y-auto" data-purpose="room-context-sidebar">
+<div class="p-4 space-y-6">
+<!-- Sidebar Header -->
+<div class="flex items-center justify-between pb-1">
+<h3 class="font-bold text-xs text-gray-900 tracking-tight">In this room</h3>
+<button class="text-gray-400 hover:text-gray-600 text-sm">âœ•</button>
+</div>
+<!-- PEOPLE Section -->
+<div>
+<div class="flex items-center justify-between mb-2">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">PEOPLE</span>
+<span class="text-[11px] text-gray-400">3</span>
+</div>
+<div class="space-y-2.5 text-xs">
+<!-- Mira Chen -->
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-6 h-6 rounded-full bg-[#FAF0EC] text-[#B85D3B] border border-[#F3DACF] font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                M
+              </div>
+<div class="leading-tight">
+<span class="font-semibold text-gray-800">Mira Chen</span>
+<span class="text-[10px] text-gray-400 block">Product Design</span>
+</div>
+</div>
+<div class="flex items-center space-x-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+<span class="text-[10px] text-gray-400">Online</span>
+</div>
+</div>
+<!-- Daniel Park -->
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-6 h-6 rounded-full bg-[#EEF2F7] text-[#3E5C76] border border-[#D5E1ED] font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                D
+              </div>
+<div class="leading-tight">
+<span class="font-semibold text-gray-800">Daniel Park</span>
+<span class="text-[10px] text-gray-400 block">Engineering</span>
+</div>
+</div>
+<div class="flex items-center space-x-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+<span class="text-[10px] text-gray-400">Online</span>
+</div>
+</div>
+<!-- Alex Morgan -->
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-6 h-6 rounded-full bg-[#E5ECE7] text-[#2D5A3E] border border-[#CCDCD0] font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                A
+              </div>
+<div class="leading-tight">
+<span class="font-semibold text-gray-800">Alex Morgan</span>
+<span class="text-[10px] text-gray-400 block">Lead</span>
+</div>
+</div>
+<span class="text-[10px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">You</span>
+</div>
+</div>
+</div>
+<!-- AI TEAM Section with Active Activity Indicators -->
+<div class="space-y-2.5">
+<div class="flex items-center justify-between mb-1">
+<span class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">AI TEAMMATES</span>
+<span class="text-[11px] text-gray-400 font-medium">3</span>
+</div>
+<!-- Claude / Atlas Card -->
+<div class="border border-gray-200/80 rounded-xl p-3 bg-white space-y-2.5 shadow-sm hover:border-gray-300 transition cursor-pointer" id="card-ai-claude" onclick="toggleActivePill('Claude')">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-9 h-9 rounded-xl bg-[#FBF0EB] text-[#C86D51] flex items-center justify-center flex-shrink-0 border border-[#F3DACF]">
+<!-- Custom Starburst / Sparkle vector for Claude -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07l14.14-14.14"></path>
+</svg>
+</div>
+<div class="min-w-0">
+<div class="flex items-center space-x-1.5">
+<span class="font-bold text-[13px] text-gray-900 leading-tight">Atlas</span>
+<span class="text-[9px] font-bold text-[#A2533B] bg-[#FAF0EC] px-1.5 py-0.5 rounded leading-tight">STRATEGY</span>
+</div>
+<p class="text-[11px] text-gray-500 leading-tight mt-0.5 truncate">Strategy &amp; research</p>
+</div>
+</div>
+<button class="text-[11px] text-gray-400 hover:text-gray-700 px-1 py-0.5 rounded hover:bg-gray-100" title="Quick mention">@</button>
+</div>
+<div class="flex items-center justify-between pt-0.5 border-t border-gray-100 text-[11px]">
+<span class="text-gray-400">Claude 3.7 Sonnet</span>
+<div class="flex items-center space-x-1.5" id="status-ai-claude">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+<span class="text-[10px] text-gray-400">Ready</span>
+</div>
+</div>
+</div>
+<!-- Gemini / Orbit Card -->
+<div class="border border-gray-200/80 rounded-xl p-3 bg-white space-y-2.5 shadow-sm hover:border-gray-300 transition cursor-pointer" id="card-ai-gemini" onclick="toggleActivePill('Gemini')">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center flex-shrink-0 border border-[#DBEAFE]">
+<!-- Custom Electric Sparkle vector for Gemini -->
+<svg class="w-5 h-5" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"></path>
+</svg>
+</div>
+<div class="min-w-0">
+<div class="flex items-center space-x-1.5">
+<span class="font-bold text-[13px] text-gray-900 leading-tight">Orbit</span>
+<span class="text-[9px] font-bold text-[#2563EB] bg-[#EFF6FF] px-1.5 py-0.5 rounded leading-tight">EXPLORATION</span>
+</div>
+<p class="text-[11px] text-gray-500 leading-tight mt-0.5 truncate">Data &amp; analysis</p>
+</div>
+</div>
+<button class="text-[11px] text-gray-400 hover:text-gray-700 px-1 py-0.5 rounded hover:bg-gray-100" title="Quick mention">@</button>
+</div>
+<div class="flex items-center justify-between pt-0.5 border-t border-gray-100 text-[11px]">
+<span class="text-gray-400">Gemini 2.5 Pro</span>
+<div class="flex items-center space-x-1.5" id="status-ai-gemini">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+<span class="text-[10px] text-gray-400">Ready</span>
+</div>
+</div>
+</div>
+<!-- GPT / Nova Card -->
+<div class="border border-gray-200/80 rounded-xl p-3 bg-white space-y-2.5 shadow-sm hover:border-gray-300 transition cursor-pointer" id="card-ai-gpt" onclick="toggleActivePill('GPT')">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-9 h-9 rounded-xl bg-[#E2EBE1] text-[#3D5C43] flex items-center justify-center flex-shrink-0 border border-[#D1E0D0]">
+<!-- Custom Hex/Rosette mark for GPT -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2zM12 12l8-4.5M12 12v8M12 12L4 7.5"></path>
+</svg>
+</div>
+<div class="min-w-0">
+<div class="flex items-center space-x-1.5">
+<span class="font-bold text-[13px] text-gray-900 leading-tight">Nova</span>
+<span class="text-[9px] font-bold text-[#3D5C43] bg-[#E4ECE3] px-1.5 py-0.5 rounded leading-tight">SYNTHESIS</span>
+</div>
+<p class="text-[11px] text-gray-500 leading-tight mt-0.5 truncate">Creative partner</p>
+</div>
+</div>
+<button class="text-[11px] text-gray-400 hover:text-gray-700 px-1 py-0.5 rounded hover:bg-gray-100" title="Quick mention">@</button>
+</div>
+<div class="flex items-center justify-between pt-0.5 border-t border-gray-100 text-[11px]">
+<span class="text-gray-400">GPT-4o</span>
+<div class="flex items-center space-x-1.5" id="status-ai-gpt">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+<span class="text-[10px] text-gray-400">Ready</span>
+</div>
+</div>
+</div>
+</div>
+<!-- SHARED CONTEXT Section -->
+<div>
+<div class="flex items-center justify-between mb-0.5">
+<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">SHARED CONTEXT</span>
+<button class="text-gray-400 hover:text-gray-600 text-sm font-semibold leading-none">+</button>
+</div>
+<p class="text-[11px] text-gray-400 mb-2">Same knowledge. Better answers.</p>
+<div class="space-y-2 mt-2">
+<div class="group flex items-center justify-between p-2 rounded-lg border border-gray-200/70 hover:border-gray-300 hover:bg-gray-50/70 transition cursor-pointer">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center flex-shrink-0 border border-red-100">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"></path></svg>
+</div>
+<div class="min-w-0">
+<div class="flex items-center space-x-1.5">
+<p class="text-xs font-semibold text-gray-900 truncate leading-tight">Q3 launch brief.pdf</p>
+<span class="text-[9px] font-medium text-amber-700 bg-amber-50 px-1 py-0.2 rounded border border-amber-200/60 leading-tight">Pinned</span>
+</div>
+<p class="text-[10px] text-gray-400 leading-tight mt-0.5">PDF Â· 2.4 MB</p>
+</div>
+</div>
+<div class="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 hover:text-gray-600 flex-shrink-0 p-1">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</div>
+</div>
+<div class="group flex items-center justify-between p-2 rounded-lg border border-gray-200/70 hover:border-gray-300 hover:bg-gray-50/70 transition cursor-pointer">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center flex-shrink-0 border border-orange-100">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"></path></svg>
+</div>
+<div class="min-w-0">
+<p class="text-xs font-semibold text-gray-900 truncate leading-tight">Onboarding research.pdf</p>
+<p class="text-[10px] text-gray-400 leading-tight mt-0.5">Document Â· 12 insights</p>
+</div>
+</div>
+</div>
+<div class="group flex items-center justify-between p-2 rounded-lg border border-gray-200/70 hover:border-gray-300 hover:bg-gray-50/70 transition cursor-pointer">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0 border border-purple-100">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"></path></svg>
+</div>
+<div class="min-w-0">
+<p class="text-xs font-semibold text-gray-900 truncate leading-tight">user_journey_v2.png</p>
+<p class="text-[10px] text-gray-400 leading-tight mt-0.5">Image Â· 1.8 MB</p>
+</div>
+</div>
+</div>
+<div class="group flex items-center justify-between p-2 rounded-lg border border-gray-200/70 hover:border-gray-300 hover:bg-gray-50/70 transition cursor-pointer">
+<div class="flex items-center space-x-2.5 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0 border border-blue-100">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"></path></svg>
+</div>
+<div class="min-w-0">
+<p class="text-xs font-semibold text-gray-900 truncate leading-tight">Figma Wireframes</p>
+<p class="text-[10px] text-gray-400 leading-tight mt-0.5">External Canvas Â· Shared link</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Privacy Security Notice Card -->
+<div class="p-4 pt-0">
+<div class="p-3 bg-[#F1F6F2] border border-[#DEE9E0] rounded-xl space-y-1">
+<div class="flex items-center space-x-1.5 text-emerald-800">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span class="font-semibold text-xs text-gray-900">A shared room, not shared data.</span>
+</div>
+<p class="text-[11px] text-gray-500 leading-normal pl-5">
+          AI only sees what you share here. Your other conversations stay private.
+        </p>
+</div>
+</div>
+</aside>
+<!-- END: RightSidebar -->
+</div>
+<!-- END: ApplicationWindow -->
+<!-- INTERACTIVE SIMULATION LOGIC -->
+<script>
+  const feed = document.getElementById('feed');
+  const messagesContainer = document.getElementById('messagesContainer');
+  const composerInput = document.getElementById('composerInput');
+  const typingIndicatorBar = document.getElementById('typingIndicatorBar');
+  const typingUserText = document.getElementById('typingUserText');
+  const activeMentionPillsContainer = document.getElementById('activeMentionPills');
+  const mentionMenu = document.getElementById('mentionAutocompleteMenu');
+
+  let activeTypingTimeout = null;
+  let isSimulatingDemo = false;
+  let lastSender = null;
+  let selectedMentions = new Set();
+
+  function scrollToBottom() {
+    messagesContainer.scrollTo({
+      top: messagesContainer.scrollHeight,
+      behavior: 'smooth'
+    });
+  }
+
+  function getFormattedTime() {
+    const d = new Date();
+    let hours = d.getHours();
+    const minutes = d.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    const strMinutes = minutes < 10 ? '0' + minutes : minutes;
+    return `${hours}:${strMinutes} ${ampm}`;
+  }
+
+  // Consistent High-Quality Avatars
+  function getParticipantAvatar(name) {
+    const key = (name || '').toLowerCase();
+    if (key.includes('mira')) {
+      return `<div class="w-6 h-6 rounded-full bg-[#FAF0EC] text-[#B85D3B] border border-[#F3DACF] font-bold text-[11px] flex items-center justify-center flex-shrink-0 shadow-xs">M</div>`;
+    } else if (key.includes('daniel')) {
+      return `<div class="w-6 h-6 rounded-full bg-[#EEF2F7] text-[#3E5C76] border border-[#D5E1ED] font-bold text-[11px] flex items-center justify-center flex-shrink-0 shadow-xs">D</div>`;
+    } else if (key.includes('alex')) {
+      return `<div class="w-6 h-6 rounded-full bg-[#E5ECE7] text-[#2D5A3E] border border-[#CCDCD0] font-bold text-[11px] flex items-center justify-center flex-shrink-0 shadow-xs">A</div>`;
+    } else if (key.includes('claude') || key.includes('atlas')) {
+      return `<div class="w-6 h-6 rounded-lg bg-[#FBF0EB] text-[#C86D51] border border-[#F3DACF] flex items-center justify-center flex-shrink-0 shadow-xs">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07l14.14-14.14"/>
+        </svg>
+      </div>`;
+    } else if (key.includes('gemini') || key.includes('orbit')) {
+      return `<div class="w-6 h-6 rounded-lg bg-[#EFF6FF] text-[#2563EB] border border-[#DBEAFE] flex items-center justify-center flex-shrink-0 shadow-xs">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"/>
+        </svg>
+      </div>`;
+    } else if (key.includes('gpt') || key.includes('nova')) {
+      return `<div class="w-6 h-6 rounded-lg bg-[#E2EBE1] text-[#3D5C43] border border-[#D1E0D0] flex items-center justify-center flex-shrink-0 shadow-xs">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2zM12 12l8-4.5M12 12v8M12 12L4 7.5"/>
+        </svg>
+      </div>`;
+    }
+    return `<div class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 font-semibold text-[11px] flex items-center justify-center flex-shrink-0">${(name || 'U').charAt(0)}</div>`;
+  }
+
+  function getBadgeForParticipant(name) {
+    const key = (name || '').toLowerCase();
+    if (key.includes('mira') || key.includes('daniel') || key.includes('alex')) {
+      return `<span class="text-[9px] font-semibold text-gray-500 bg-gray-100 px-1.5 py-0.2 rounded leading-tight">HUMAN</span>`;
+    } else if (key.includes('claude')) {
+      return `<span class="text-[9px] font-bold text-[#A2533B] bg-[#FAF0EC] px-1.5 py-0.2 rounded leading-tight">STRATEGY</span>`;
+    } else if (key.includes('gemini')) {
+      return `<span class="text-[9px] font-bold text-[#2563EB] bg-[#EFF6FF] px-1.5 py-0.2 rounded leading-tight">EXPLORATION</span>`;
+    } else if (key.includes('gpt')) {
+      return `<span class="text-[9px] font-bold text-[#3D5C43] bg-[#E4ECE3] px-1.5 py-0.2 rounded leading-tight">SYNTHESIS</span>`;
+    }
+    return '';
+  }
+
+  function setAiStatus(aiKey, status, isPulsing = false) {
+    const statusEl = document.getElementById(`status-ai-${aiKey}`);
+    if (!statusEl) return;
+    if (status === 'thinking') {
+      statusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block pip-pulsing"></span>
+        <span class="text-[10px] text-amber-600 font-medium">Thinking</span>
+      `;
+    } else if (status === 'streaming') {
+      statusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block pip-pulsing"></span>
+        <span class="text-[10px] text-blue-600 font-medium">Responding</span>
+      `;
+    } else {
+      statusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+        <span class="text-[10px] text-gray-400">Ready</span>
+      `;
+    }
+  }
+
+  function showTypingIndicator(userName) {
+    typingUserText.textContent = `${userName} is typing`;
+    typingIndicatorBar.classList.remove('opacity-0', 'pointer-events-none');
+    typingIndicatorBar.classList.add('opacity-100');
+  }
+
+  function hideTypingIndicator() {
+    typingIndicatorBar.classList.remove('opacity-100');
+    typingIndicatorBar.classList.add('opacity-0', 'pointer-events-none');
+  }
+
+  // Active Pill Tag Management in Composer
+  function toggleActivePill(tag) {
+    if (selectedMentions.has(tag)) {
+      selectedMentions.delete(tag);
+    } else {
+      selectedMentions.add(tag);
+    }
+    renderActivePills();
+    composerInput.focus();
+  }
+
+  function removeActivePill(tag, e) {
+    if (e) e.stopPropagation();
+    selectedMentions.delete(tag);
+    renderActivePills();
+  }
+
+  function renderActivePills() {
+    activeMentionPillsContainer.innerHTML = '';
+    selectedMentions.forEach(tag => {
+      let bg = 'bg-[#FAF0EC] text-[#A2533B] border-[#F3DACF]';
+      if (tag === 'Gemini') bg = 'bg-[#EFF6FF] text-[#2563EB] border-[#DBEAFE]';
+      if (tag === 'GPT') bg = 'bg-[#E2EBE1] text-[#3D5C43] border-[#D1E0D0]';
+      if (tag === 'Mira') bg = 'bg-stone-100 text-stone-700 border-stone-200';
+
+      const pill = document.createElement('span');
+      pill.className = `inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${bg} transition-all`;
+      pill.innerHTML = `
+        <span>@${tag}</span>
+        <button type="button" class="ml-1 text-gray-400 hover:text-gray-700 text-xs leading-none" onclick="removeActivePill('${tag}', event)">Ã—</button>
+      `;
+      activeMentionPillsContainer.appendChild(pill);
+    });
+  }
+
+  function toggleMentionMenu() {
+    mentionMenu.classList.toggle('hidden');
+  }
+
+  function selectMentionTag(tag) {
+    const cleanTag = tag.replace('@', '');
+    selectedMentions.add(cleanTag);
+    renderActivePills();
+    mentionMenu.classList.add('hidden');
+    composerInput.focus();
+  }
+
+  function clearEmptyState() {
+    const emptyState = document.getElementById('emptyState');
+    if (emptyState) emptyState.remove();
+  }
+
+  // 1. Consecutive message grouping logic
+  function appendHumanMessage(authorName, text, time = getFormattedTime(), isCurrentUser = false) {
+    clearEmptyState();
+    const isConsecutive = (lastSender === authorName);
+    lastSender = authorName;
+
+    const messageNode = document.createElement('div');
+    messageNode.className = `msg-appear ${isConsecutive ? 'mt-1 pl-8' : 'mt-4 space-y-1'}`;
+
+    if (isConsecutive) {
+      // Grouped continuation message: no duplicate avatar or badge, subtle timestamp on hover
+      messageNode.innerHTML = `
+        <div class="group relative flex items-baseline space-x-2">
+          <p class="text-sm text-gray-800 leading-relaxed font-normal">${text}</p>
+          <span class="text-[10px] text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">${time}</span>
+        </div>
+      `;
+    } else {
+      // First message of cluster: show avatar, name, and badge
+      const avatar = getParticipantAvatar(authorName);
+      const badge = getBadgeForParticipant(authorName);
+      messageNode.innerHTML = `
+        <div class="flex items-center space-x-2 text-xs">
+          ${avatar}
+          <span class="font-bold text-gray-900">${authorName}</span>
+          ${badge}
+          <span class="text-[11px] text-gray-400">${time}</span>
+        </div>
+        <p class="text-sm text-gray-800 leading-relaxed font-normal pl-8">${text}</p>
+      `;
+    }
+
+    feed.appendChild(messageNode);
+    scrollToBottom();
+  }
+
+  function appendThinkingCard(aiKey) {
+    clearEmptyState();
+    lastSender = null; // resets grouping
+    setAiStatus(aiKey, 'thinking');
+
+    const id = `thinking-${aiKey}-${Date.now()}`;
+    const card = document.createElement('div');
+    card.id = id;
+    card.className = 'msg-appear my-2';
+
+    let name = 'Claude';
+    if (aiKey === 'gemini') name = 'Gemini';
+    if (aiKey === 'gpt') name = 'GPT';
+
+    const avatar = getParticipantAvatar(name);
+    const badge = getBadgeForParticipant(name);
+
+    card.innerHTML = `
+      <div class="bg-stone-50/80 border border-stone-200/90 rounded-2xl p-3.5 space-y-2">
+        <div class="flex items-center space-x-2 text-xs">
+          ${avatar}
+          <span class="font-bold text-gray-900">${name}</span>
+          ${badge}
+          <span class="text-[11px] text-gray-400">Formulating response</span>
+        </div>
+        <div class="flex items-center space-x-2 text-xs text-gray-500 py-1 pl-8">
+          <span class="text-[11px] italic text-gray-400">${name} is evaluating contextual brief...</span>
+          <div class="inline-flex items-center space-x-1">
+            <span class="w-1.5 h-1.5 bg-gray-400 rounded-full dot-1"></span>
+            <span class="w-1.5 h-1.5 bg-gray-400 rounded-full dot-2"></span>
+            <span class="w-1.5 h-1.5 bg-gray-400 rounded-full dot-3"></span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    feed.appendChild(card);
+    scrollToBottom();
+    return id;
+  }
+
+  function streamClaudeGeminiSimultaneous(claudeThinkId, geminiThinkId, callback) {
+    const claudeEl = document.getElementById(claudeThinkId);
+    const geminiEl = document.getElementById(geminiThinkId);
+
+    if (claudeEl) claudeEl.remove();
+    if (geminiEl) geminiEl.remove();
+
+    setAiStatus('claude', 'streaming');
+    setAiStatus('gemini', 'streaming');
+    lastSender = null;
+
+    const groupNode = document.createElement('div');
+    groupNode.className = 'space-y-4 pt-1 msg-appear';
+
+    const time = getFormattedTime();
+    const claudeAvatar = getParticipantAvatar('Claude');
+    const geminiAvatar = getParticipantAvatar('Gemini');
+    const claudeBadge = getBadgeForParticipant('Claude');
+    const geminiBadge = getBadgeForParticipant('Gemini');
+
+    groupNode.innerHTML = `
+      <!-- Claude Perspective Card with Left Amber Accent -->
+      <div class="space-y-1.5">
+        <div class="flex items-center space-x-2 text-xs">
+          ${claudeAvatar}
+          <span class="font-bold text-gray-900">Claude</span>
+          ${claudeBadge}
+          <span class="text-[11px] text-gray-400">${time}</span>
+        </div>
+        <div class="bg-white border border-gray-200/90 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)] border-l-4 border-l-[#C86D51] space-y-2">
+          <h4 id="claudeTitle" class="font-bold text-sm text-gray-900 tracking-tight leading-snug"></h4>
+          <p id="claudeBody" class="text-xs text-gray-700 leading-relaxed font-normal"></p>
+          <div id="claudeFooter" class="pt-2 text-[11px] font-medium text-gray-500 flex items-center space-x-1.5 border-t border-gray-100 opacity-0 transition-opacity">
+            <span class="text-gray-400 font-mono">01</span><span>One goal â†’ one useful result</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gemini Perspective Card with Left Blue Accent -->
+      <div class="space-y-1.5">
+        <div class="flex items-center space-x-2 text-xs">
+          ${geminiAvatar}
+          <span class="font-bold text-gray-900">Gemini</span>
+          ${geminiBadge}
+          <span class="text-[11px] text-gray-400">${time}</span>
+        </div>
+        <div class="bg-white border border-gray-200/90 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)] border-l-4 border-l-[#3B82F6] space-y-2">
+          <h4 id="geminiTitle" class="font-bold text-sm text-gray-900 tracking-tight leading-snug"></h4>
+          <p id="geminiBody" class="text-xs text-gray-700 leading-relaxed font-normal"></p>
+          <div id="geminiFooter" class="pt-2 text-[11px] font-medium text-gray-500 flex items-center space-x-1.5 border-t border-gray-100 opacity-0 transition-opacity">
+            <span class="text-gray-400 font-mono">02</span><span>Less guessing, more doing</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    feed.appendChild(groupNode);
+    scrollToBottom();
+
+    // Verbatim text preservation
+    const claudeTitleText = "Start with a small win.";
+    const claudeBodyText = "Let people try one real task before asking them to set everything up. Show the value first; collect preferences as they go.";
+
+    const geminiTitleText = "Make the blank page disappear.";
+    const geminiBodyText = "Offer 3 starter prompts based on their role. A relevant starting point makes that first action easier than an empty workspace.";
+
+    const claudeTitleEl = document.getElementById('claudeTitle');
+    const claudeBodyEl = document.getElementById('claudeBody');
+    const geminiTitleEl = document.getElementById('geminiTitle');
+    const geminiBodyEl = document.getElementById('geminiBody');
+
+    claudeTitleEl.textContent = claudeTitleText;
+    geminiTitleEl.textContent = geminiTitleText;
+
+    let indexC = 0;
+    let indexG = 0;
+
+    const streamInterval = setInterval(() => {
+      let isDoneC = false;
+      let isDoneG = false;
+
+      if (indexC < claudeBodyText.length) {
+        indexC += 2;
+        claudeBodyEl.innerHTML = claudeBodyText.substring(0, indexC) + '<span class="streaming-cursor"></span>';
+      } else {
+        claudeBodyEl.innerHTML = claudeBodyText;
+        document.getElementById('claudeFooter').classList.remove('opacity-0');
+        isDoneC = true;
+      }
+
+      if (indexG < geminiBodyText.length) {
+        indexG += 2;
+        geminiBodyEl.innerHTML = geminiBodyText.substring(0, indexG) + '<span class="streaming-cursor"></span>';
+      } else {
+        geminiBodyEl.innerHTML = geminiBodyText;
+        document.getElementById('geminiFooter').classList.remove('opacity-0');
+        isDoneG = true;
+      }
+
+      scrollToBottom();
+
+      if (isDoneC && isDoneG) {
+        clearInterval(streamInterval);
+        setAiStatus('claude', 'ready');
+        setAiStatus('gemini', 'ready');
+        if (callback) callback();
+      }
+    }, 28);
+  }
+
+  function streamGptSynthesis(thinkId, callback) {
+    const thinkEl = document.getElementById(thinkId);
+    if (thinkEl) thinkEl.remove();
+
+    setAiStatus('gpt', 'streaming');
+    lastSender = null;
+
+    const card = document.createElement('div');
+    card.className = 'space-y-1.5 msg-appear pt-1';
+    const time = getFormattedTime();
+    const gptAvatar = getParticipantAvatar('GPT');
+    const gptBadge = getBadgeForParticipant('GPT');
+
+    card.innerHTML = `
+      <div class="flex items-center space-x-2 text-xs">
+        ${gptAvatar}
+        <span class="font-bold text-gray-900">GPT</span>
+        ${gptBadge}
+        <span class="text-[11px] text-gray-400">${time}</span>
+      </div>
+      <div class="bg-[#F4F7F3] border border-[#DEE7DD] rounded-2xl p-4 border-l-4 border-l-[#10A37F] shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-2">
+        <h4 id="gptTitle" class="font-bold text-xs md:text-sm text-gray-900 leading-snug"></h4>
+        <p id="gptBody" class="text-xs text-gray-700 leading-relaxed font-normal"></p>
+      </div>
+    `;
+
+    feed.appendChild(card);
+    scrollToBottom();
+
+    // Verbatim text preservation
+    const fullTitle = 'Test a â€œfirst winâ€ flow: pick a role â†’ choose a starter â†’ get a result.';
+    const fullBody = 'Measure: first task completed within 5 minutes. Keep setup optional.';
+
+    const titleEl = document.getElementById('gptTitle');
+    const bodyEl = document.getElementById('gptBody');
+
+    titleEl.textContent = fullTitle;
+
+    let index = 0;
+    const interval = setInterval(() => {
+      if (index < fullBody.length) {
+        index += 2;
+        bodyEl.innerHTML = fullBody.substring(0, index) + '<span class="streaming-cursor"></span>';
+        scrollToBottom();
+      } else {
+        bodyEl.innerHTML = fullBody;
+        setAiStatus('gpt', 'ready');
+        clearInterval(interval);
+        if (callback) callback();
+      }
+    }, 28);
+  }
+
+  function handleUserSend() {
+    let text = composerInput.value.trim();
+    if (!text && selectedMentions.size === 0) return;
+
+    // Attach active pills into text if not explicitly present
+    const pills = Array.from(selectedMentions).map(m => `@${m}`).join(' ');
+    if (pills && !text.includes('@')) {
+      text = pills + ' ' + text;
+    }
+
+    hideTypingIndicator();
+    composerInput.value = '';
+    selectedMentions.clear();
+    renderActivePills();
+    mentionMenu.classList.add('hidden');
+
+    appendHumanMessage("Alex Morgan", text, getFormattedTime(), true);
+
+    const lower = text.toLowerCase();
+    const hasClaude = lower.includes('@claude');
+    const hasGemini = lower.includes('@gemini');
+    const hasGpt = lower.includes('@gpt');
+
+    if (hasClaude && hasGemini && !hasGpt) {
+      const cId = appendThinkingCard('claude');
+      const gId = appendThinkingCard('gemini');
+      setTimeout(() => {
+        streamClaudeGeminiSimultaneous(cId, gId);
+      }, 1400);
+    } else if (hasGpt) {
+      const id = appendThinkingCard('gpt');
+      setTimeout(() => streamGptSynthesis(id), 1400);
+    } else if (hasClaude) {
+      const id = appendThinkingCard('claude');
+      setTimeout(() => {
+        const fakeG = appendThinkingCard('gemini');
+        streamClaudeGeminiSimultaneous(id, fakeG);
+      }, 1200);
+    } else {
+      // Default: Claude & Gemini respond
+      const cId = appendThinkingCard('claude');
+      const gId = appendThinkingCard('gemini');
+      setTimeout(() => {
+        streamClaudeGeminiSimultaneous(cId, gId);
+      }, 1400);
+    }
+  }
+
+  function simulateMiraInput() {
+    showTypingIndicator("Mira Chen");
+    composerInput.value = "";
+    composerInput.placeholder = "Mira Chen is composing...";
+    
+    // Verbatim copy from instruction
+    const sampleText = "We're shipping the new onboarding next week. How can we make the first 5 minutes feel useful, without adding more steps?";
+    let i = 0;
+    const typeInterval = setInterval(() => {
+      if (i < sampleText.length) {
+        composerInput.value += sampleText.charAt(i);
+        i++;
+      } else {
+        clearInterval(typeInterval);
+        setTimeout(() => {
+          hideTypingIndicator();
+          composerInput.placeholder = "Message Launch room, or @mention an AI...";
+          appendHumanMessage("Mira Chen", composerInput.value);
+          composerInput.value = "";
+          
+          const cId = appendThinkingCard('claude');
+          const gId = appendThinkingCard('gemini');
+          setTimeout(() => {
+            streamClaudeGeminiSimultaneous(cId, gId);
+          }, 1400);
+        }, 700);
+      }
+    }, 24);
+  }
+
+  function simulateAlexInput() {
+    showTypingIndicator("Alex Morgan (You)");
+    composerInput.value = "";
+    const sampleText = "Should we track onboarding retention per persona too?";
+    let i = 0;
+    const typeInterval = setInterval(() => {
+      if (i < sampleText.length) {
+        composerInput.value += sampleText.charAt(i);
+        i++;
+      } else {
+        clearInterval(typeInterval);
+        setTimeout(() => {
+          hideTypingIndicator();
+          appendHumanMessage("Alex Morgan", composerInput.value, getFormattedTime(), true);
+          composerInput.value = "";
+        }, 500);
+      }
+    }, 25);
+  }
+
+  function runCompleteDemoStory() {
+    if (isSimulatingDemo) return;
+    isSimulatingDemo = true;
+    document.getElementById('btnPlayDemo').disabled = true;
+    document.getElementById('btnPlayDemo').classList.add('opacity-50');
+
+    resetConversation(false);
+
+    // 1. Mira starts typing (Verbatim Prompt)
+    showTypingIndicator("Mira Chen");
+    composerInput.value = "";
+    composerInput.placeholder = "Mira Chen is typing...";
+
+    const miraMsg = "We're shipping the new onboarding next week. How can we make the first 5 minutes feel useful, without adding more steps?";
+    let charIndex = 0;
+
+    const miraTypingInterval = setInterval(() => {
+      if (charIndex < miraMsg.length) {
+        composerInput.value += miraMsg.charAt(charIndex);
+        charIndex++;
+      } else {
+        clearInterval(miraTypingInterval);
+        
+        setTimeout(() => {
+          hideTypingIndicator();
+          composerInput.placeholder = "Message Launch room, or @mention an AI...";
+          appendHumanMessage("Mira Chen", composerInput.value, "10:42 AM");
+          composerInput.value = "";
+
+          // 2. Claude & Gemini Thinking states
+          const claudeThinkId = appendThinkingCard('claude');
+          const geminiThinkId = appendThinkingCard('gemini');
+
+          // Simultaneous concurrency scenario: Alex Morgan starts drafting
+          setTimeout(() => {
+            showTypingIndicator("Alex Morgan (You)");
+            composerInput.value = "Great ideas!";
+
+            // 3. Claude & Gemini streaming verbatim perspectives
+            streamClaudeGeminiSimultaneous(claudeThinkId, geminiThinkId, () => {
+              hideTypingIndicator();
+              composerInput.value = "";
+
+              // 4. Daniel Park follow-up verbatim
+              setTimeout(() => {
+                showTypingIndicator("Daniel Park");
+                setTimeout(() => {
+                  hideTypingIndicator();
+                  appendHumanMessage("Daniel Park", "These work well together. @GPT, turn them into a simple experiment.", "10:44 AM");
+
+                  // 5. GPT thinking and streaming synthesis verbatim
+                  const gptThinkId = appendThinkingCard('gpt');
+                  setTimeout(() => {
+                    streamGptSynthesis(gptThinkId, () => {
+                      isSimulatingDemo = false;
+                      document.getElementById('btnPlayDemo').disabled = false;
+                      document.getElementById('btnPlayDemo').classList.remove('opacity-50');
+                    });
+                  }, 1300);
+                }, 1200);
+              }, 1100);
+            });
+          }, 1200);
+        }, 600);
+      }
+    }, 22);
+  }
+
+  function resetConversation(showPlaceholder = true) {
+    if (activeTypingTimeout) clearTimeout(activeTypingTimeout);
+    hideTypingIndicator();
+    composerInput.value = '';
+    feed.innerHTML = '';
+    lastSender = null;
+    selectedMentions.clear();
+    renderActivePills();
+    mentionMenu.classList.add('hidden');
+
+    setAiStatus('claude', 'ready');
+    setAiStatus('gemini', 'ready');
+    setAiStatus('gpt', 'ready');
+
+    if (showPlaceholder) {
+      feed.innerHTML = `
+        <div id="emptyState" class="py-12 flex flex-col items-center justify-center text-center space-y-2 msg-appear">
+          <div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-400">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          </div>
+          <p class="font-medium text-xs text-gray-700">No messages yet in # Launch room</p>
+          <p class="text-[11px] text-gray-400 max-w-sm">Type below, @mention Claude, Gemini, or GPT, or click <strong class="text-gray-600 font-medium">Play Complete Demo Story</strong> above.</p>
+        </div>
+      `;
+    }
+    isSimulatingDemo = false;
+    document.getElementById('btnPlayDemo').disabled = false;
+    document.getElementById('btnPlayDemo').classList.remove('opacity-50');
+  }
+
+  // Keyboard and Input Events
+  composerInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleUserSend();
+    } else if (e.key === '@') {
+      mentionMenu.classList.remove('hidden');
+    } else if (e.key === 'Escape') {
+      mentionMenu.classList.add('hidden');
+    }
+  });
+
+  composerInput.addEventListener('input', () => {
+    if (composerInput.value.includes('@')) {
+      // Keep menu accessible if user just started typing mention
+      if (composerInput.value.endsWith('@')) {
+        mentionMenu.classList.remove('hidden');
+      }
+    } else {
+      mentionMenu.classList.add('hidden');
+    }
+
+    if (composerInput.value.trim().length > 0) {
+      showTypingIndicator("Alex Morgan (You)");
+      if (activeTypingTimeout) clearTimeout(activeTypingTimeout);
+      activeTypingTimeout = setTimeout(() => {
+        hideTypingIndicator();
+      }, 2500);
+    } else {
+      hideTypingIndicator();
+    }
+  });
+</script>
+</body></html>

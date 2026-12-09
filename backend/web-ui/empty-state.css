@@ -1,0 +1,20 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./empty-state.tsx";
+
+@theme inline {
+  --color-fg: var(--common-empty-text);
+  --color-fg-muted: var(--common-empty-muted);
+}
+
+#emptyRoom {
+  --common-empty-text: #f0f4f1;
+  --common-empty-muted: #a5b9ac;
+  margin-block: 16px;
+  padding: 20px;
+  border: 1px solid #46564c;
+  border-radius: 12px;
+  background: #1b231f;
+}
+
+#emptyRoom h2, #emptyRoom p { margin: 0; }

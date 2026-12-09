@@ -1,0 +1,39 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Node / Web UI
+node_modules/
+
+# Runtime app data, databases, logs, and backups
+.app_data/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+*.pid
+*.port
+*.port.http
+*.bak
+
+# Secrets and local environment files
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# OS junk
+.DS_Store
+Thumbs.db

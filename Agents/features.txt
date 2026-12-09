@@ -1,0 +1,236 @@
+COMMON FEATURE RECORDS — 2026-12-07 BASELINE
+Status applies only to the checks named. Screenshot references are historical unless dated otherwise.
+
+F01 Desktop workspace — source inspected, prior Windows evidence
+Light, Dark and System appearance, reduced motion, sidebar resizing and local
+window/layout state. See README.md and frontend/src/components/sidebar.rs.
+Reference image: settings-dark.png (historical location in Agents/ui.md).
+
+F02 Timeline and navigation — source inspected, prior Windows evidence
+Native timeline presents participant roles, replies, model status and collapsed
+execution details. Ctrl+K opens commands and Ctrl+F searches loaded messages.
+Search and jump behavior depend on loaded history. See components/messages.rs
+and command_palette.rs under frontend/src.
+
+F03 Composer and files — baseline source behavior
+Compose with room or AI recipients, Shift+Enter for a new line, and attach files
+through the composer. Shared Context exposes room files. Exercise keyboard send,
+paste, attach, preview, and drafts before changing this area.
+Screenshot: pending a fresh synthetic-room capture.
+
+F04 AI teammates — partially verified
+Web providers use persistent authenticated browser profiles. Local endpoints
+use separate final, reasoning and tool streams. Edge live recovery and cloud
+API key validation are release gaps. See Agents/collaboration_operations.txt.
+Screenshot: historical providers-dark-verified.png (see Agents/ui.md).
+
+F05 Human collaboration — partially verified
+Room-scoped invitation redemption grants member or observer access. The browser
+companion uses the same authenticated collaboration backend. SMTP and public
+cross-PC deployment still require live verification. See collaboration_operations.txt.
+Screenshot: historical invite-dark-verified.png (see Agents/ui.md).
+
+F06 Agent collaboration — partially verified
+MCP tab produces client configurations and copies the Common Chat skill.
+Agent credentials are room-scoped. Recipients, history, claims, lease renewal,
+and replies use stable room/message IDs. Headless mode uses run_mcp_server.py.
+Prior HTTP integration passed. Windows stdio and all-client use remain open.
+Screenshot: historical api-provider-dropdown.png if present (see Agents/ui.md).
+
+F07 Backend and persistence — partially verified
+The launcher starts authenticated loopback gRPC and the collaboration service.
+SQLite stores room history and access metadata. Files are stored separately.
+Use the collaboration, MCP startup, transport and persistence tests after changes.
+Screenshot: service behavior is evidenced by tests and readiness logs.
+
+For each change add steps, actual result, paths to evidence, and remaining gaps.
+
+F08 UI Stacks empty conversation — build and simulated browser flow verified
+Join an empty room. The web view shows the panel only after an authorized
+empty history response. On the first message it disappears. On desktop,
+open a fresh room or search for an unmatched term to see the native panel.
+Code: backend/web-ui, backend/collaboration_web.*, frontend/src/components/messages.rs.
+Evidence and upstream image references: Agents/ui.md and the linked live preview.
+Checks: npm run build, node --check and npm audit passed. A synthetic DOM run
+confirmed initial hiding, empty-room display, first send, literal handling of
+message markup, and transition into an empty observer room. Native library
+tests passed. A full visual run remains pending because Windows denied the
+headless browser process launch. No current screenshot is claimed.
+
+F09 Native composer and command palette / browser startup regression
+Use Ctrl+K and enter a term with no matches to see the command empty state.
+The composer keeps draft, recipient and attachment state while exposing its
+actions beneath the input. Open a message's thinking or execution disclosure,
+or filter Shared Context to no matches, to see the updated controls.
+On startup, saved web memberships are restored without eagerly launching
+Edge for each authenticated teammate. A web prompt or explicit browser action
+can launch Edge. A Windows pipe preflight checks basic IPC availability first;
+a successful probe cannot guarantee Chromium's child process can open its IPC.
+See correction.md for regression boundaries and Agents/ui.md for UI details.
+Verification: the full default Rust suite reported 86 passes, zero failures and
+four explicit live Edge tests ignored. The GPUI lifecycle test exercised a real
+window. The launcher smoke test installed the staged release in an isolated
+fixture, reached the desktop and observed no Edge descendant during eight idle
+seconds. The fixture used a fresh database. Manual provider execution and
+the user's exact saved-room configuration still require live confirmation.
+
+F10 Room tool requests and results — native GPUI
+An authenticated pending tool call appears above the matching room timeline.
+Inspect the caller, risk and JSON arguments, then select Allow once or Deny.
+The desktop sends the displayed argument hash. The existing backend enforces
+room membership and records the decision. Changing rooms hides other rooms'
+requests. A submitted decision stays pending until the server responds.
+Run cards display the tool name, risk, execution state and scrollable output on
+the parent message. See Agents/ui.md for verification and evidence limits.
+F10 verification on 2026-12-07: Windows native lifecycle fixture and decision
+validation passed. Backend security tests included denial and repeat decisions.
+The isolated launcher ran the staged release. A fresh F10 screenshot and a live
+provider approval click are outstanding; older images are layout baselines.
+
+F11 Room inspector and conversation surfaces
+Open Room in the right sidebar for membership, model controls and shared files.
+Activity shows the newest 24 matching messages in loaded history with recorded
+run states and tool steps, and up to 24 scheduled records in the active room.
+Routes lists recent addressed messages and resolves available participant names.
+Models shows room model identities and locally available capabilities. Browser
+runtime information appears for a session explicitly linked to that participant.
+Numbered answer lists use step markers. Diff and patch fences highlight changes.
+The renderer uses GPUI surfaces, system fonts and existing controls; there are
+no new asset downloads or runtime dependencies. Verification is in Agents/ui.md.
+F11 verified in a synthetic Windows room. See native-room-redesign.png and the three inspector captures in the outputs directory documented in Agents/ui.md. Full Rust suite passed with four opt-in tests ignored.
+
+F12 Layered glass composer shell and interactive status tray — native tests passed, release staged (.pending), desktop visual pending
+The composer now uses a frosted glass outer shell (`COMPOSER_TRAY_GLASS`,
+`rounded(20px)`, `pt=3px`, `px=3px`) framing an inset glass prompt card
+(`COMPOSER_CARD_GLASS`, `rounded(17px)`) with a continuous revolving blue-to-violet
+perimeter rim highlight (`Animation::new(4200ms).repeat()` via `.with_animation`,
+`composer_perimeter_point`, `paint_composer_iridescent_rim` 2-pass `PathBuilder::stroke`
++ `paint_path` with 4-substep corner sampling, and static `phase = 0.10` fallback when
+`reduced_motion` is true).
+Inside the card: circular glass `+` button (`btn-composer-add`) opening an anchored
+actions menu (Attach file, Mention `@`, Insert emoji, Schedule message), ghost cube
+audience selector (`btn-audience-pill`), clickable voice button (`btn-voice-input`
+focusing editor for `Win+H`), and circular send button (`btn-send-capsule`). All
+floating dropdown/popover trigger buttons across the app (`btn-composer-add`,
+`btn-audience-pill`, `btn-brand-header`, `btn-header-participants`, `btn-center-more`,
+`room-more-btn`, `msg-act-react`, `btn-add-reaction`, `msg-act-more`,
+`btn-ai-card-more`) share `dismiss_floating_overlays_on_mouse_down` and
+`should_reopen_after_click` (`DismissedOverlaySnapshot` in `state.rs`/`actions.rs`),
+so 1st click opens, 2nd click closes cleanly without reopening, 3rd click re-opens,
+cross-button clicks switch directly, and outside clicks dismiss. Inside the
+lower strip (`composer-status-tray`): clickable overlapping squircle participant
+tiles (`btn-tray-participants` opening Room Roster), clickable translucent dot+count
+capsule (`btn-tray-status-pill`: e.g. emerald dot + `N connected`, `N working`, or
+`Connecting`, opening Room Models), concise routing summary, optional pending
+schedule count (`btn-view-scheduled-queue`), and right-aligned clickable `Manage`
+button (`btn-composer-manage` opening `ManageAiTeammates`). Centered muted footer
+sits beneath. Dark-mode caret/selection and overlay contrast are updated.
+F12 verification on 2026-12-08 (dropdown toggle + smooth corner beam pass):
+`cargo test --no-fail-fast` passed 89 tests (0 failed, 4 opt-in live-Edge tests
+ignored), including real Win32 `WM_LBUTTONDOWN`/`WM_LBUTTONUP` pointer toggle checks
+in `gpui_lifecycle_tests` (`+` open/close/reopen, `Room message` cross-switch &
+open/close/reopen, workspace switcher & header participants open/close, outside click
+dismiss) plus `composer_perimeter_point` wrap continuity and bounds checks in
+`ui_elevation_tests`. `cargo build --release --bin global-chat-frontend` compiled and
+linked the updated binary into `frontend/target/release/deps/global_chat_frontend.exe`
+before encountering `Access is denied (os error 5)` replacing the live desktop
+`global-chat-frontend.exe` (PID 38832, preserved). Staged to
+`frontend/target/release/global-chat-frontend.exe.pending` (`30,236,672` bytes, SHA-256
+`C973AC2E9790A5C020FA6E4636149B5A0BE9359C8BEB3B9BB76AC0C5F36FF135`, verified identical
+to `deps/global_chat_frontend.exe`). Isolated `run_global_chat.bat` relaunch was skipped
+because your live desktop session owns `global-chat-frontend.exe` and port `8765`;
+close the current app and run `./run_global_chat.bat` so it swaps `.pending` -> `.exe`
+and visually verify the dropdown click toggles and smooth corner animation on `WinSta0\Default`.
+
+F13 Editorial chat timeline, user @mention pill bubbles & handoff dividers — partially verified
+Timeline conversation layout in `frontend/src/components/messages.rs` and
+`frontend/src/theme.rs` (extending F02 presentation):
+- Self human messages (`is_self_chat_sender`, `sender_type == "HUMAN"` and local
+  operator identity) render right-aligned in compact matte capsule pills
+  (`CHAT_USER_BUBBLE_BG()` / `CHAT_USER_BUBBLE_RIM()`, `rounded(px(20.0))`) with
+  inline agent-tinted `@Recipient` pills (`format_mention_pill`,
+  `agent_identity_palette`, stripping redundant leading `@Recipient` text via
+  `split_leading_mention_prefix`), hover-revealed timestamps and actions, and no
+  redundant `To:` badge box below. Remote human teammates remain left-aligned with
+  explicit sender attribution.
+- Completed and streaming AI messages render open directly on the matte canvas
+  (`BG_CANVAS()`) aligned at `ml(px(34.0))` beneath a `24px × 24px` rounded squircle
+  avatar (`agent_identity_palette` dark-mode obsidian/teal/amber/indigo/terracotta
+  tints preserving `resolve_ai_card_theme`), bold sender name, muted inline
+  `role_subtitle` (`should_show_role_subtitle`), and hover-only timestamps in
+  `render_hover_action_bar`. Error/interrupted rows (`is_failed`) retain danger
+  tinting and Retry/Continue controls.
+- Inner nested card noise removed: `Thinking` (`btn-toggle-thinking`) is a quiet
+  borderless disclosure with a delicate left quote bar when expanded; ordered lists
+  render cleanly without card borders; `Execution details` (`btn-exec-details`) is
+  a borderless link revealed on row hover in Normal mode (`.opacity(0.0).group_hover(...)`,
+  always visible when expanded, failed, or in Debug Mode); empty `parent_message_id`
+  strings are filtered out before showing `↩ Reply`.
+- Multi-agent AI-to-AI handoffs (`extract_handoff_banner`) render centered
+  horizontal handoff bridges (`render_handoff_divider`: two 20px squircle agent
+  badges + connector line + `Handed off: ...` subtitle), and non-handoff system
+  events render as calm centered hairline rules with expandable `▸ Details`.
+F13 verification on 2026-12-08:
+- `cargo test --no-fail-fast`: 90 passed, 0 failed across unit and integration
+  crates (4 opt-in interactive live-Edge tests ignored: 1 in
+  `architecture_upgrade_tests`, 1 in `persistence_and_rendering_tests`, 2 in
+  `webview_server_tests`), including new assertions in
+  `ui_elevation_tests::chat_timeline_editorial_pills_handoffs_and_dark_theme_contracts`
+  and live GPUI Win32 prepaint/paint/hover coverage of user `@Analyst` pill,
+  `Research` thinking + `Analyst` handoff bridge, and `SYSTEM` events in
+  `gpui_lifecycle_tests` (`2 passed`).
+- `cargo build --release --bin global-chat-frontend`: succeeded (0 errors), replacing
+  `frontend/target/release/global-chat-frontend.exe` (`30,445,568` bytes, SHA-256
+  `D610E65B8A6DE09D153E54945CE462BBDA0730AF1C0B4C9EAC58C31C081B1FC4`, matching
+  `deps/global_chat_frontend.exe`). Isolated release startup smoke check stayed alive
+  1500ms cleanly without panicking using temporary DB/prefs.
+- Live full-room launch via `run_global_chat.bat` and live desktop screenshot capture
+  are pending user verification (note: port `8765` is currently bound by PID `26280`;
+  pass `COMMON_HTTP_PORT` or stop the holder before running `run_global_chat.bat`).
+
+F14 Multi-theme contrast & element visibility (`Light`, `Dark`, `Midnight`, `High Contrast`, `System`) — partially verified
+Theme system and component contrast parity across `frontend/src/theme.rs`,
+`messages.rs`, `composer.rs`, `composer_editor.rs`, `overlays.rs`, `file_viewer.rs`,
+`modal_room.rs`, `modal_invite.rs`, `sidebar.rs`, `right_sidebar.rs`, and
+`header.rs`:
+- Added `ResolvedTheme::{Light, Dark, Midnight, HighContrast}`, extended `Appearance`
+  with `Midnight` and `HighContrast` alongside `Light`, `Dark`, and `System`, added
+  `contrast_ratio` WCAG helper, `COMPOSER_FOOTER_INK`, `BG_TOAST`, `BORDER_TOAST`,
+  `INK_TOAST`, and boosted `COMPOSER_CIRCLE_*`, `CHAT_USER_BUBBLE_RIM`, and
+  `INK_SUBTLE`/`INK_MUTED` contrast.
+- Fixed `@Grok` / `@LM Studio` / `@Recipient` pill visibility in `agent_identity_palette`
+  across all 4 resolved themes (lifted pill backgrounds above `CHAT_USER_BUBBLE_BG`
+  with >= 4.5:1 foreground contrast), made `btn-exec-details` visible at rest as a
+  quiet borderless toggle, suppressed redundant `↩ Reply` labels on direct adjacent
+  user->AI turn pairs when `reply_to.is_none()`, and replaced hardcoded hex colors in
+  toasts (`overlays.rs`), inbox/manage/memory cards (`modal_room.rs`), file previews
+  (`file_viewer.rs`), AI catalog/pickers (`modal_invite.rs`), tray tiles/status pills
+  (`composer.rs`), DM avatars (`sidebar.rs`, `right_sidebar.rs`), and editor
+  placeholders/selections (`composer_editor.rs`).
+F14 verification on 2026-12-08:
+- `cargo test --no-fail-fast`: 91 passed, 0 failed, 4 opt-in Edge tests ignored,
+  including `every_theme_preserves_wcag_contrast_and_distinct_pills` (`ui_elevation_tests`:
+  13 passed) checking >= 4.5:1 contrast across `Light`, `Dark`, `Midnight`,
+  `HighContrast`, `System(Light)`, and `System(Dark)`, plus multi-theme draws in
+  `gpui_lifecycle_tests` (`2 passed`).
+- `cargo build --release --bin global-chat-frontend`: compiled and linked
+  `frontend/target/release/deps/global_chat_frontend.exe` (`30,523,904` bytes), then
+  returned `Access is denied (os error 5)` replacing running `global-chat-frontend.exe`
+  (desktop PID `41920`, preserved). Staged to
+  `frontend/target/release/global-chat-frontend.exe.pending` (`30,523,904` bytes,
+  SHA-256 `B253FB6539ED691604CF903F0C483D121EB00551DBC7D4BDEED8668BF5CF49F8`, matching
+  `deps/global_chat_frontend.exe`). Isolated smoke start on `deps/global_chat_frontend.exe`
+  remained alive cleanly at 1500ms.
+- Live desktop visual check across all themes is pending closing PID `41920` and
+  relaunching `./run_global_chat.bat` (auto-swaps `.pending` -> `.exe`).
+
+F06 follow-up, 2026-12-08. A saved LM Studio final reply ending with `@grok`
+routes through publication and a durable Grok delivery once the Launch room's
+local owner membership is restored. New turns use the existing parent and
+context mechanism. A temporary legacy-room HTTP regression reproduced 403,
+then verified delivery, parent context and duplicate suppression after repair.
+Authority-preservation tests covered an existing moderator and an observer.
+Backend suites passed 29 checks with one Windows SDK stdio skip. The live
+room API confirmed MEMBER to OWNER after exactly one membership row changed.
+Reference: the user's LM Studio/Grok screenshot shows the original symptom.
+Live Grok inference and retrospective delivery were not exercised.

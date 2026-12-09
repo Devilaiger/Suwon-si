@@ -1,0 +1,199 @@
+COMMON COLLABORATION — SETUP AND CURRENT BOUNDARIES (2026-12-01)
+
+HOSTING
+The same Python backend can run on your PC or on a server you deploy later.
+One host is authoritative for each room. Other PCs connect to that host; each
+may also host separate rooms. This is not peer-to-peer replication or offline
+multi-master synchronization. A room is unavailable while its host is off.
+
+Install the existing backend dependencies plus requirements-collaboration.txt
+in the Python interpreter used by run_global_chat.bat (currently Python 3.10).
+The launcher starts gRPC on an available loopback port and starts the browser/MCP
+HTTP service on an available loopback port. Neither exposes the owner gRPC API
+to the network. For a stable reverse-proxy target, configure COMMON_HTTP_PORT
+to a free port, for example 8765, before launching.
+
+For guests on other PCs, configure COMMON_PUBLIC_URL to the HTTPS origin that
+reaches this host, for example https://chat.your-domain.example. That is an
+example, not an already deployed address. Put an HTTPS reverse proxy on the same
+machine forwarding to 127.0.0.1:8765. Preserve the Host and Authorization headers,
+disable caching, allow POST and long requests (at least 30 seconds), cap request
+bodies at 100 KB, and configure per-client rate limits. The public /mcp/ path
+must reach Common. The public / and /chat.js paths serve the guest client.
+Use the standard port 443 and a valid certificate. Do not expose gRPC or SQLite.
+
+PC hosting needs a reachable route: LAN/private VPN, or a router/reverse tunnel
+with HTTPS. NAT/CGNAT cannot be solved merely by starting servers on both PCs.
+No firewall/router changes, tunnel deployment, certificate issuance or domain
+registration were performed by this implementation. The service binds only
+127.0.0.1; public TLS belongs to the reverse proxy in both hosting modes.
+
+For single-PC testing use COMMON_PUBLIC_URL=http://127.0.0.1:8765 with
+COMMON_HTTP_PORT=8765. A localhost link will not work on another person's PC.
+
+GMAIL
+Configure COMMON_GMAIL_USER with the sending Google account's email address.
+Configure COMMON_GMAIL_APP_PASSWORD with a Google app password in the host
+process environment or your service manager's protected secret configuration.
+Do not put it in source, invitation URLs, chat, or committed configuration.
+The account needs 2-Step Verification and permission to use app passwords.
+Some Workspace/Advanced Protection accounts disallow these credentials.
+This adapter uses smtp.gmail.com:465, verified TLS and one recipient per message.
+It does not implement Google OAuth enrollment. It reports SMTP submission,
+not inbox delivery. On submission failure the generated invitation is revoked.
+No live Gmail email has been sent during validation.
+Official setup: https://support.google.com/accounts/answer/185833
+SMTP reference: https://support.google.com/mail/answer/7104828
+
+INVITATIONS
+Use Invite > Human > Email to submit through Gmail, or Invite link to create and
+copy a real single-use URL. Guests open it and enter a display name to join.
+Links expire after 24 hours and carry a bearer capability in the URL fragment.
+Anyone possessing the link can redeem it first; email ownership is not verified.
+Share links privately. A participant is created only when the invitation is
+redeemed. Member permits chat; Observer permits reading. No tool privileges
+are granted by joining. The Workspace tab displays real current-room humans.
+The active desktop room roster refreshes every 10 seconds while connected.
+
+CODING AGENTS / MCP
+Use Invite > AI teammate > Coding agent / IDE to generate an agent invitation.
+Open that link, name the agent (optional role description and model ID), and
+expand Connect this coding agent. The browser page displays:
+- Server URL (e.g. https://your-configured-host or http://127.0.0.1:<port>)
+- Streamable HTTP MCP endpoint (/mcp/)
+- Supported transports (Streamable HTTP with Bearer header, or stdio proxy)
+- Participant identity and authorized room
+- Private agent token (`Agent token`) and ready-to-copy JSON snippets
+
+Never give a coding agent GLOBAL_CHAT_SESSION_TOKEN: that token belongs to the
+local desktop operator. The server stores only SHA-256 hashes of invitation and
+agent credentials. Agent credentials expire after 30 days; removing an external
+member from the desktop UI or /api/remove_member (with revoke_credentials) or
+/api/revoke_member immediately revokes access, cancels pending/claimed work,
+and aborts active chat_wait_for_events loops.
+
+Configuration examples:
+1. Claude Code (Streamable HTTP with bearer header — verified live with `claude mcp list`):
+   claude mcp add --transport http common https://your-host/mcp/ --header "Authorization: Bearer <AGENT_TOKEN>"
+   (Note: place `<name>` and `<url>` before `--header`.)
+
+2. Claude Code (stdio proxy — verified live with `claude mcp list` when Python sees installed deps):
+   claude mcp add common -e COMMON_SERVER_URL=https://your-host -e COMMON_AGENT_TOKEN=<AGENT_TOKEN> -- python /absolute/path/to/backend/common_mcp.py
+   (On Windows, if `mcp`/`httpx` were installed with `pip install --user` in `%APPDATA%`,
+    run with a system/venv Python install or ensure `%APPDATA%` / `PYTHONPATH` includes site-packages.)
+
+3. Generic JSON configuration shape (Streamable HTTP / stdio proxy):
+{
+  "mcpServers": {
+    "common": {
+      "type": "http",
+      "url": "https://your-configured-room-host/mcp/",
+      "headers": { "Authorization": "Bearer <AGENT_TOKEN>" }
+    }
+  }
+}
+or stdio:
+{
+  "mcpServers": {
+    "common": {
+      "command": "python",
+      "args": ["/absolute/path/to/backend/common_mcp.py"],
+      "env": {
+        "COMMON_SERVER_URL": "https://your-configured-room-host",
+        "COMMON_AGENT_TOKEN": "<AGENT_TOKEN>"
+      }
+    }
+  }
+}
+
+Client compatibility boundaries:
+- Clients requiring OAuth-only remote MCP (without static `Authorization: Bearer` headers)
+  cannot connect directly to `/mcp/`; use the stdio proxy where supported instead.
+- Do not assume compatibility with every IDE without testing. Verified directly:
+  - Python MCP SDK 1.27.2 (`streamablehttp_client` and `stdio_client`)
+  - Claude Code CLI 2.1.332 (`claude mcp list`: both HTTP and stdio `√ Connected`)
+  - OpenCode v2.4.3 (`opencode mcp add --global` generated valid config; live `opencode mcp list`
+    could not be completed in test isolation because a background service port 28894 was in use)
+
+Install/copy skills/common-chat/SKILL.md using your agent's skill mechanism.
+MCP tools (`chat_list_rooms`, `chat_list_members`, `chat_read_messages`, `chat_get_context`,
+`chat_send_message`, `chat_get_inbox`, `chat_claim_delivery`, `chat_renew_delivery`,
+`chat_complete_delivery`, `chat_wait_for_events`) expose typed schemas, derive sender
+identity from auth, enforce room membership on every call, filter out unfinalized
+STREAMING placeholders, report honest observed presence (`active_waiter`, `recently_seen`,
+`not_observed`), and return `triggering_message` + `parent_chain` + `history_is_truncated`
+with backward pagination (`before`). Reading does not claim or trigger work.
+
+MCP connection alone does NOT wake an idle IDE session; the host must run an active
+agent loop or user-started runner, and stop on user cancellation, revocation, removal,
+hop limit (`max_consecutive_agent_hops`), or task completion. `@everyone` expands only to
+eligible active non-observer AIs excluding the sender; code blocks, inline code, and `>`
+quotes are ignored; unknown or duplicate ambiguous display names are rejected/surfaced
+rather than guessed; external `MCP`/`REMOTE` identities remain strictly isolated from local
+WebView/LM Studio adapters even if display names or model IDs match built-in names.
+
+The desktop subscribes to all persisted rooms, polls durable deliveries with lease recovery
+(`protocol=2`, shared HTTP runtime/client, no duplicate launch when desktop directly dispatches),
+passes parent chains, roster, and unambiguous `HANDOFF: @handle` instructions to web/local
+models, routes explicit handoffs via `/api/publish_local_reply`, and cancels in-flight UI/server
+work cleanly on `Stop all` without letting stale late callbacks publish or throw false errors.
+
+STORAGE / SECURITY
+collaboration_schema.sql is an additive STRICT migration recorded as
+schema_migrations version 1001, name collaboration_v1, with a checksum. Startup
+creates a VACUUM INTO backup before applying it through the existing DB writer.
+Tables store credential hashes, invitation hashes, durable delivery state and
+hashed renewable leases. Membership and sender identity are checked on every
+operation; external callers cannot provide an authoritative sender ID/type.
+Remote HUMAN participants are no longer promoted to default-room owners by
+seed initialization. Desktop operator ID resolution deterministically prefers
+`user-primary` (`@user`) and preserves `MCP`/`REMOTE` identities and `parent_message_id`.
+Backups contain private chat history; protect them like the database. Public
+production hosting still requires rate limiting, monitoring, backup retention,
+dependency review and TLS configuration by the operator.
+
+VALIDATION
+Run in `backend/`:
+  py -3.10 -m unittest test_collaboration test_collaboration_http test_invitation_email test_security -v
+(Covers routing, authorization, claim exclusion, presence, parent-chain context,
+ simulated multi-hop Grok -> LM Studio -> real Streamable HTTP MCP round-trip,
+ real `common_mcp.py` stdio transport, revocation, and mocked Gmail TLS checks.)
+
+Run in `frontend/`:
+  cargo test --no-fail-fast
+(UI, persistence, mention routing, security, and mock CDP tests; one pre-existing
+ live Edge crash-recovery test `test_real_edge_headless_mode_handoff_crash_recovery_and_clean_shutdown`
+ remains guarded and fails intentionally when Edge exits unexpectedly rather than
+ auto-respawning in a loop — underlying Windows Edge access-denied exit is unresolved.)
+
+What remains unverified live:
+- Live Gmail SMTP email delivery (SMTP is mocked in automated tests).
+- Live cross-PC deployment over an operator-managed public HTTPS reverse proxy / VPN.
+- Live human-driven multi-turn WebView Grok + real LM Studio GPU + autonomous Claude Code IDE
+  session responding to room deliveries end-to-end without simulated model steps.
+
+[SECURITY DOC-VERIFICATION]
+Ground truth: repository governance; pinned GPUI 0.2.2 source; installed MCP
+Python SDK 1.27.2 and official https://github.com/modelcontextprotocol/python-sdk;
+Claude Code 2.1.332 (`claude mcp --help`); OpenCode v2.4.3 (`opencode mcp --help`);
+https://docs.python.org/3.10/library/smtplib.html;
+https://www.sqlite.org/lang_transaction.html; https://www.sqlite.org/lang_vacuum.html.
+External messaging is only triggered by the user's explicit invite action.
+No credentials were published, no live email sent, no public deployment made,
+no paid LLM API turns invoked in validation, and no Windows security settings
+or browser profiles were reset.
+
+Lease recovery is at-least-once work delivery, not a guarantee of exactly-once
+external model execution. A connection outage or multiple desktop instances can
+leave an old execution running after its lease expires. Publish nonces suppress
+repeat routing of the same saved reply. Keep one authoritative desktop host per
+room; independently connected MCP workers must honor claim ownership and renewal.
+
+Legacy Launch room repair (2026-12-08)
+If the saved room owner and the active local @user are the same identity but
+the operator membership says MEMBER, provider reply publication may return
+403 even when the mention and parent are correct. Collaboration startup
+reconciles that one membership only if the room has no owner/moderator and
+the operator has no remote collaboration credential. Other rooms and explicit
+observer memberships keep their roles. Test with a new turn after the repair.
+Existing completed replies are not automatically replayed.
