@@ -13,4 +13,5 @@ pub mod overlays;
 pub mod command_palette;
 
 pub mod approvals;
+pub mod harness;
 pub mod room_activity;

@@ -1070,9 +1070,31 @@ impl GlobalChatApp {
     fn render_hover_action_bar(&self, m_idx: usize, msg: &UiMessage, always_show: bool, grp: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
         let msg_id_react = msg.id.clone();
         let reply_id = msg.id.clone();
+        let thread_id = msg.id.clone();
+        let edit_id = msg.id.clone();
+        let regen_id = msg.id.clone();
         let s_rep = msg.sender.clone();
         let t_rep = msg.text.clone();
         let t_copy = msg.text.clone();
+        let is_self_human = is_self_chat_sender(&self.participants, msg);
+        let is_in_flight = matches!(
+            msg.activity_state.as_deref(),
+            Some(
+                "Thinking"
+                    | "Searching"
+                    | "Processing"
+                    | "Generating"
+                    | "Queued"
+                    | "CheckingCapabilities"
+                    | "PreparingAttachment"
+                    | "Uploading"
+                    | "AttachmentAccepted"
+            )
+        );
+        let can_regenerate = msg.sender_type != "HUMAN"
+            && msg.sender_type != "SYSTEM"
+            && !is_in_flight
+            && msg.retry_meta.is_some();
         let picker_active = self.reaction_picker_msg_id.as_deref() == Some(msg.id.as_str());
         let menu_active = self.active_msg_menu == Some(m_idx);
         let visible_now = always_show || picker_active || menu_active;
@@ -1162,12 +1184,13 @@ impl GlobalChatApp {
                 .tooltip(simple_tooltip("Reply"))
                 .cursor_pointer()
                 .px_1p5()
-                .py_0p5()
+                .py_1()
                 .rounded_md()
                 .hover(|s| s.bg(rgb(BG_SUBTLE())))
-                .text_xs()
-                .text_color(rgb(INK_MUTED()))
-                .child("↩")
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::icons::control_icon("reply").size(px(13.0)).text_color(rgb(INK_MUTED())))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.replying_to = Some((s_rep.clone(), t_rep.clone()));
                     this.replying_to_id = Some(reply_id.clone());
@@ -1180,35 +1203,98 @@ impl GlobalChatApp {
         )
         .child(
             div()
+                .id(("msg-act-thread", m_idx))
+                .tooltip(simple_tooltip("Open in thread"))
+                .cursor_pointer()
+                .px_1p5()
+                .py_1()
+                .rounded_md()
+                .hover(|s| s.bg(rgb(BG_SUBTLE())))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::icons::control_icon("thread").size(px(13.0)).text_color(rgb(INK_MUTED())))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.dismiss_all_floating_overlays();
+                    this.open_thread_for_message(&thread_id, cx);
+                    let fh = this.thread_editor.read(cx).focus_handle.clone();
+                    window.focus(&fh);
+                })),
+        )
+        .child(
+            div()
                 .id(("msg-act-copy", m_idx))
                 .tooltip(simple_tooltip("Copy"))
                 .cursor_pointer()
                 .px_1p5()
-                .py_0p5()
+                .py_1()
                 .rounded_md()
                 .hover(|s| s.bg(rgb(BG_SUBTLE())))
-                .text_xs()
-                .text_color(rgb(INK_MUTED()))
-                .child("❐")
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::icons::control_icon("copy").size(px(13.0)).text_color(rgb(INK_MUTED())))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(t_copy.clone()));
                     this.set_toast("Copied message to clipboard");
                     cx.notify();
                 })),
         )
+        .when(is_self_human, |bar| {
+            bar.child(
+                div()
+                    .id(("msg-act-edit", m_idx))
+                    .tooltip(simple_tooltip("Edit message"))
+                    .cursor_pointer()
+                    .px_1p5()
+                    .py_1()
+                    .rounded_md()
+                    .hover(|s| s.bg(rgb(BG_SUBTLE())))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::icons::control_icon("edit").size(px(13.0)).text_color(rgb(INK_MUTED())))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.dismiss_all_floating_overlays();
+                        this.begin_edit_message(&edit_id, cx);
+                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                        window.focus(&fh);
+                    })),
+            )
+        })
+        .when(can_regenerate, |bar| {
+            bar.child(
+                div()
+                    .id(("msg-act-regen", m_idx))
+                    .tooltip(simple_tooltip("Regenerate response"))
+                    .cursor_pointer()
+                    .px_1p5()
+                    .py_1()
+                    .rounded_md()
+                    .hover(|s| s.bg(rgb(BG_SUBTLE())))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::icons::control_icon("refresh").size(px(13.0)).text_color(rgb(INK_MUTED())))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.dismiss_all_floating_overlays();
+                        this.retry_or_continue_ai_message(&regen_id, false, false, false, false, cx);
+                    })),
+            )
+        })
         .child(
             div()
                 .id(("msg-act-more", m_idx))
                 .tooltip(simple_tooltip("More actions"))
                 .cursor_pointer()
                 .px_1p5()
-                .py_0p5()
+                .py_1()
                 .rounded_md()
                 .hover(|s| s.bg(rgb(BG_SUBTLE())))
-                .text_xs()
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(INK_MUTED()))
-                .child("•••")
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::icons::control_icon("more").size(px(13.0)).text_color(rgb(INK_MUTED())))
                 .on_click(cx.listener({
                     let m = m_idx;
                     move |this, ev: &ClickEvent, _, cx| {
@@ -1289,7 +1375,7 @@ impl GlobalChatApp {
                     "Queued" => (rgb(BG_SUBTLE()), rgb(INK_SECONDARY()), "⏸"),
                     "Uploading" | "PreparingAttachment" => (rgb(STATUS_INFO_BG()), rgb(STATUS_INFO_INK()), "⬆"),
                     "AttachmentAccepted" => (rgb(ACCENT_SOFT_BG()), rgb(ACCENT_INK()), "✓"),
-                    _ => (rgb(BG_SUBTLE()), rgb(INK_SECONDARY()), "●"),
+                    _ => (rgb(BG_CARD_SUBTLE()), rgb(ACCENT_INK()), "●"),
                 };
                 let pill = div()
                     .id(("act-pill", m_idx))
@@ -1298,8 +1384,10 @@ impl GlobalChatApp {
                     .gap_1p5()
                     .px_2()
                     .py_0p5()
-                    .rounded_full()
+                    .rounded_md()
                     .bg(bg_a)
+                    .border_1()
+                    .border_color(rgb(BORDER_HAIRLINE()))
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(fg_a)
@@ -1708,45 +1796,162 @@ impl GlobalChatApp {
             .gap_1p5()
             .when(self.room_ids.get(&self.active_room).is_some_and(|id| self.awaiting_approval.values().any(|tool| &tool.room_id == id)), |feed| feed.child(self.render_approvals(cx)))
             .when(visible_messages.is_empty(), |feed| {
+                if !active_q.is_empty() {
+                    return feed.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .py_12()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_5()
+                                    .py_4()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(rgb(BORDER_SUBTLE()))
+                                    .bg(rgb(BG_CARD_SUBTLE()))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(INK_PRIMARY()))
+                                            .child(format!("No matches for \"{}\"", self.search_query.trim())),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(INK_MUTED()))
+                                            .child("Try a different keyword, person, filename, or date."),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-clear-empty-search")
+                                            .cursor_pointer()
+                                            .mt_1()
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_full()
+                                            .bg(rgb(BG_SUBTLE()))
+                                            .border_1()
+                                            .border_color(rgb(BORDER_DEFAULT()))
+                                            .hover(|s| s.bg(rgb(BG_HOVER())))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(INK_PRIMARY()))
+                                            .child("Clear search")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.search_active = false;
+                                                this.search_query.clear();
+                                                this.active_input_field = ActiveInputField::ChatMessage;
+                                                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                                window.focus(&fh);
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    );
+                }
+
+                let custom_desc = self
+                    .room_metadata
+                    .get(&self.active_room)
+                    .map(|m| m.description.trim().to_string())
+                    .filter(|d| !d.is_empty());
+                let hero_desc = custom_desc.unwrap_or_else(|| {
+                    "Bring multiple AI models together, collaborate, and get better results.".to_string()
+                });
+                let starters = [
+                    ("Summarize", "sparkles_cluster", "Summarize our current context and break it into clear, actionable takeaways."),
+                    ("Research", "search", "Research this topic thoroughly, verify assumptions, and list key findings and risks."),
+                    ("Code Review", "code", "Review this code for bugs, security risks, edge cases, and cleaner structure."),
+                    ("Compare Responses", "compare", "Compare multiple approaches side by side and recommend the strongest path."),
+                ];
+
                 feed.child(
                     div()
+                        .id("empty-room-hero")
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .py_12()
+                        .px_6()
+                        .py_6()
                         .child(
                             div()
+                                .w_full()
+                                .max_w(px(720.0))
                                 .flex()
                                 .flex_col()
                                 .items_center()
-                                .gap_2()
-                                .px_4()
-                                .py_3()
-                                .rounded_lg()
-                                .border_1()
-                                .border_color(rgb(BORDER_SUBTLE()))
-                                .bg(rgb(BG_CARD_SUBTLE()))
+                                .gap_6()
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(INK_PRIMARY()))
-                                        .child(if active_q.is_empty() {
-                                            format!("No messages yet in #{}", self.active_room)
-                                        } else {
-                                            format!("No matches for \"{}\"", self.search_query.trim())
-                                        }),
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_size(px(28.0))
+                                                .line_height(px(34.0))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(rgb(INK_PRIMARY()))
+                                                .text_center()
+                                                .child("Your AI team, working together."),
+                                        )
+                                        .child(
+                                            div()
+                                                .max_w(px(580.0))
+                                                .text_size(px(13.5))
+                                                .line_height(rems(1.45))
+                                                .text_color(rgb(INK_MUTED()))
+                                                .text_center()
+                                                .child(hero_desc),
+                                        ),
                                 )
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(rgb(INK_MUTED()))
-                                        .child(if active_q.is_empty() {
-                                            "Write a message below or @mention an AI teammate to collaborate."
-                                        } else {
-                                            "Try a different keyword or press Esc to clear search."
-                                        }),
+                                        .flex()
+                                        .flex_wrap()
+                                        .justify_center()
+                                        .gap_2p5()
+                                        .children(starters.into_iter().enumerate().map(|(s_idx, (title, icon, prompt))| {
+                                            div()
+                                                .id(("empty-starter", s_idx))
+                                                .cursor_pointer()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .h(px(36.0))
+                                                .px_4()
+                                                .rounded_full()
+                                                .bg(rgba(SIDEBAR_SURFACE_SOFT()))
+                                                .border_1()
+                                                .border_color(rgba(SIDEBAR_GLASS_RIM()))
+                                                .hover(|s| s.bg(rgba(SIDEBAR_SURFACE_HOVER())).border_color(rgb(BORDER_SUBTLE())))
+                                                .child(crate::icons::control_icon(icon).size(px(13.5)).text_color(rgb(INK_SECONDARY())))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.5))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(rgb(INK_PRIMARY()))
+                                                        .child(title),
+                                                )
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.apply_starter_prompt(prompt, cx);
+                                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                                    window.focus(&fh);
+                                                }))
+                                        })),
                                 ),
                         ),
                 )
@@ -1799,63 +2004,65 @@ impl GlobalChatApp {
                         })),
                 )
             })
-            .child(gpui::list(self.feed_list_state.clone(), move |position, _window, cx| {
-                weak.update(cx, |this, cx| {
-                    let Some(&index) = indices.get(position) else { return div().into_any_element(); };
-                    let Some(message) = this.messages.get(index).cloned() else { return div().into_any_element(); };
-                    let previous = position.checked_sub(1).and_then(|p| indices.get(p)).and_then(|i| this.messages.get(*i)).cloned();
-                    let mut row = div().w_full();
-                    if this.pending_latest && index == this.last_read_count && row_query.is_empty() {
-                        row = row.child(div().py_2().text_xs().text_center().text_color(rgb(ACCENT_INK())).child("New messages"));
-                    }
-                    let day = message_day(message.created_at_ms);
-                    if day.is_some() && previous.as_ref().and_then(|p| message_day(p.created_at_ms)) != day {
-                        row = row.child(div().py_3().text_xs().text_center().text_color(rgb(INK_MUTED())).child(day.unwrap()));
-                    }
-                    let handoff_banner = extract_handoff_banner(previous.as_ref(), &message);
-                    if let Some((ref from_agent, ref to_agent, ref handoff_note)) = handoff_banner {
-                        if message.sender_type != "SYSTEM" {
-                            row = row.child(render_handoff_divider(
-                                index,
-                                from_agent,
-                                to_agent,
-                                handoff_note.as_deref(),
-                            ));
+            .when(!visible_messages.is_empty(), |feed| {
+                feed.child(gpui::list(self.feed_list_state.clone(), move |position, _window, cx| {
+                    weak.update(cx, |this, cx| {
+                        let Some(&index) = indices.get(position) else { return div().into_any_element(); };
+                        let Some(message) = this.messages.get(index).cloned() else { return div().into_any_element(); };
+                        let previous = position.checked_sub(1).and_then(|p| indices.get(p)).and_then(|i| this.messages.get(*i)).cloned();
+                        let mut row = div().w_full();
+                        if this.pending_latest && index == this.last_read_count && row_query.is_empty() {
+                            row = row.child(div().py_2().text_xs().text_center().text_color(rgb(ACCENT_INK())).child("New messages"));
                         }
-                    } else if let Some(parent) = message.parent_message_id.clone().filter(|p| !p.trim().is_empty()) {
-                        let is_adjacent_turn_reply = previous
-                            .as_ref()
-                            .map(|p| p.id == parent)
-                            .unwrap_or(false)
-                            && message.reply_to.is_none();
-                        if !is_adjacent_turn_reply {
-                            let exists = this.messages.iter().any(|m| m.id == parent);
-                            let is_self_human = message.sender_type == "HUMAN" && is_self_chat_sender(&this.participants, &message);
-                            let label = message.reply_to.as_ref().map(|(name, text)| format!("↩ {name}: {text}")).unwrap_or_else(|| "↩ Reply".into());
-                            row = row.child(
-                                div()
-                                    .id(("reply-ref", index))
-                                    .when(!is_self_human, |d| d.ml(px(34.)))
-                                    .when(is_self_human, |d| d.flex().justify_end().pr_1())
-                                    .text_xs()
-                                    .text_color(rgb(INK_MUTED()))
-                                    .truncate()
-                                    .cursor_pointer()
-                                    .child(if exists { label } else { "↩ Original message unavailable".into() })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(_i) = this.messages.iter().position(|m| m.id == parent) {
-                                            this.search_active = false; this.search_query.clear();
-                                            this.pending_scroll_message = Some(parent.clone());
-                                            this.highlighted_message_id = Some(parent.clone());
-                                            this.follow_latest = false; cx.notify();
-                                        }
-                                    })),
-                            );
+                        let day = message_day(message.created_at_ms);
+                        if day.is_some() && previous.as_ref().and_then(|p| message_day(p.created_at_ms)) != day {
+                            row = row.child(div().py_3().text_xs().text_center().text_color(rgb(INK_MUTED())).child(day.unwrap()));
                         }
-                    }
-                    row.child(this.render_timeline_row(index, &message, previous.as_ref(), &row_query, cx)).into_any_element()
-                }).unwrap_or_else(|_| div().into_any_element())
-            }).flex_1().min_h(px(0.0)).w_full());
+                        let handoff_banner = extract_handoff_banner(previous.as_ref(), &message);
+                        if let Some((ref from_agent, ref to_agent, ref handoff_note)) = handoff_banner {
+                            if message.sender_type != "SYSTEM" {
+                                row = row.child(render_handoff_divider(
+                                    index,
+                                    from_agent,
+                                    to_agent,
+                                    handoff_note.as_deref(),
+                                ));
+                            }
+                        } else if let Some(parent) = message.parent_message_id.clone().filter(|p| !p.trim().is_empty()) {
+                            let is_adjacent_turn_reply = previous
+                                .as_ref()
+                                .map(|p| p.id == parent)
+                                .unwrap_or(false)
+                                && message.reply_to.is_none();
+                            if !is_adjacent_turn_reply {
+                                let exists = this.messages.iter().any(|m| m.id == parent);
+                                let is_self_human = message.sender_type == "HUMAN" && is_self_chat_sender(&this.participants, &message);
+                                let label = message.reply_to.as_ref().map(|(name, text)| format!("↩ {name}: {text}")).unwrap_or_else(|| "↩ Reply".into());
+                                row = row.child(
+                                    div()
+                                        .id(("reply-ref", index))
+                                        .when(!is_self_human, |d| d.ml(px(34.)))
+                                        .when(is_self_human, |d| d.flex().justify_end().pr_1())
+                                        .text_xs()
+                                        .text_color(rgb(INK_MUTED()))
+                                        .truncate()
+                                        .cursor_pointer()
+                                        .child(if exists { label } else { "↩ Original message unavailable".into() })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(_i) = this.messages.iter().position(|m| m.id == parent) {
+                                                this.search_active = false; this.search_query.clear();
+                                                this.pending_scroll_message = Some(parent.clone());
+                                                this.highlighted_message_id = Some(parent.clone());
+                                                this.follow_latest = false; cx.notify();
+                                            }
+                                        })),
+                                );
+                            }
+                        }
+                        row.child(this.render_timeline_row(index, &message, previous.as_ref(), &row_query, cx)).into_any_element()
+                    }).unwrap_or_else(|_| div().into_any_element())
+                }).flex_1().min_h(px(0.0)).w_full())
+            });
 
         div()
             .id("tandem-feed")
@@ -1870,8 +2077,11 @@ impl GlobalChatApp {
             .overflow_hidden()
             .child(stream_content)
             .when(self.pending_latest, |feed| feed.child(
-                div().id("jump-latest").px_3().py_2().rounded_full().cursor_pointer()
-                    .bg(rgb(ACCENT_PRIMARY())).text_color(rgb(0xffffff)).text_sm().child(if self.messages.len() > self.last_read_count { format!("↓ {} new · Jump to latest", self.messages.len()-self.last_read_count) } else { "↓ Jump to latest".into() })
+                div().id("jump-latest").px_3().py_1p5().rounded_full().cursor_pointer()
+                    .bg(rgb(BG_ELEVATED())).border_1().border_color(rgb(ACCENT_SOFT_BORDER())).shadow_md()
+                    .hover(|s| s.bg(rgb(ACCENT_SOFT_BG())))
+                    .text_color(rgb(ACCENT_INK())).text_xs().font_weight(FontWeight::SEMIBOLD)
+                    .child(if self.messages.len() > self.last_read_count { format!("↓ {} new · Jump to latest", self.messages.len()-self.last_read_count) } else { "↓ Jump to latest".into() })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.follow_latest = true; this.pending_latest = false; this.last_read_count = this.messages.len();
                         this.feed_list_state.scroll_to_reveal_item(this.feed_list_count.saturating_sub(1)); cx.notify();
@@ -2034,11 +2244,11 @@ impl GlobalChatApp {
                             .id(("usr-pill-bubble", m_idx))
                             .max_w(px(560.0))
                             .px(px(14.0))
-                            .py(px(8.0))
-                            .rounded(px(20.0))
+                            .py(px(9.0))
+                            .rounded_xl()
                             .bg(rgb(CHAT_USER_BUBBLE_BG()))
                             .border_1()
-                            .border_color(rgba(CHAT_USER_BUBBLE_RIM()))
+                            .border_color(rgb(BORDER_HAIRLINE()))
                             .tooltip(simple_tooltip(msg.timestamp.clone()));
 
                         if !msg.recipient_labels.is_empty() && !cleaned_body.trim().is_empty() && is_compact_inline {
@@ -2364,6 +2574,13 @@ impl GlobalChatApp {
                                                 .child(msg.role_subtitle.trim().to_string()),
                                         )
                                     })
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .text_color(rgb(INK_SUBTLE()))
+                                            .flex_shrink_0()
+                                            .child(short_time_only(&msg.timestamp)),
+                                    )
                                     .when(is_failed, |hdr| {
                                         hdr.child(compact_badge(
                                             &badge_text,
@@ -2379,7 +2596,7 @@ impl GlobalChatApp {
                         .child(
                             div()
                                 .absolute()
-                                .top(px(-8.0))
+                                .top(px(-14.0))
                                 .right_2()
                                 .child(self.render_hover_action_bar(m_idx, msg, false, grp, cx)),
                         )
@@ -2734,6 +2951,70 @@ impl GlobalChatApp {
                         })),
                 );
             wrap = wrap.child(reactions_row);
+        }
+
+        let reply_count = if msg.id.is_empty() {
+            0
+        } else {
+            self.messages
+                .iter()
+                .filter(|other| other.parent_message_id.as_deref() == Some(msg.id.as_str()))
+                .count()
+        };
+        if msg.edited_at_ms.is_some() || reply_count > 0 {
+            has_any = true;
+            let thread_open_id = msg.id.clone();
+            let is_thread_active = self.active_thread_root_id.as_deref() == Some(msg.id.as_str())
+                && self.room_panel == RoomPanel::Thread
+                && (self.visible_right || self.right_overlay_open);
+            let footer_meta = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .pt_0p5()
+                .when(msg.edited_at_ms.is_some(), |r| {
+                    r.child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(INK_SUBTLE()))
+                            .child("(edited)"),
+                    )
+                })
+                .when(reply_count > 0, |r| {
+                    r.child(
+                        div()
+                            .id(("btn-open-thread", m_idx))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(if is_thread_active { rgb(ACCENT_SOFT_BG()) } else { rgb(BG_SUBTLE()) })
+                            .border_1()
+                            .border_color(if is_thread_active { rgb(ACCENT_SOFT_BORDER()) } else { rgb(BORDER_HAIRLINE()) })
+                            .hover(|s| s.bg(rgb(ACCENT_SOFT_BG())).border_color(rgb(ACCENT_SOFT_BORDER())))
+                            .child(crate::icons::control_icon("thread").size(px(11.0)).text_color(rgb(ACCENT_INK())))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(ACCENT_INK()))
+                                    .child(if reply_count == 1 {
+                                        "1 reply · Thread".to_string()
+                                    } else {
+                                        format!("{} replies · Thread", reply_count)
+                                    }),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_thread_for_message(&thread_open_id, cx);
+                                let fh = this.thread_editor.read(cx).focus_handle.clone();
+                                window.focus(&fh);
+                            })),
+                    )
+                });
+            wrap = wrap.child(footer_meta);
         }
 
         (wrap, has_any)

@@ -22,3 +22,13 @@ Read this file every run. [Feature behavior and verification records](Agents/fea
 | Passive MCP, managed external execution, and existing-chat setup | F16 · [Milestone 2 evidence](Agents/external_agent_execution_milestone_2.md) · [Open-chat tests](Agents/external_agent_execution_milestone_2.md#follow-up-on-the-actual-open-desktop-chats) |
 | DeepSeek Harness, fully integrated: managed execution, MCP enrolment, native tool approvals (planned, not implemented) | F17 · [Integration plan](Agents/external_agent_execution_deepseek_harness.md) |
 | Common Chat × DeepSeek Harness merged harness: Common as the room/governance layer, DSH as the agent execution substrate (planned, not implemented) | F18 · [Merge plan](Agents/harness_merge_deepseek.md) |
+| Dark-default workspace polish, live agent status, message edit/regenerate, and Thread drawer | F19 |
+| `"Suwon si"` workspace header, Theme Studio (4 dark palettes), minimal icon rail, Multi-Agent Control Center & panel layering | F20 |
+| Layered frosted glass composer & continuous orbiting rim beam (`partially verified` — live desktop UI pending restart) | F21 |
+| Minimal workspace switcher (`Harness` / `Chat room`) & Agent Harness canvas (`partially verified` — live desktop UI pending restart) | F22 |
+| Refined 68px workspace header, restrained steel `S` emblem (`#8CA5BA`) & balanced `# Launch room` title bar (`partially verified` — live desktop UI pending restart) | F23 |
+| Minimal social-style 60px header, flat `Suwon si` workspace switch & full-width `Humans + AI workspace` subtitle (`partially verified` — live desktop UI pending restart) | F24 |
+| Pure typographic `Suwon si` wordmark header without circle `S` badge (`partially verified` — live desktop UI pending restart) | F25 |
+| Glassmorphic sidebars, smooth 300ms sliding transitions & responsive overlay drawers (`partially verified` — live desktop UI pending restart) | F26 |
+| Minimal centered empty-room hero with 4 quick-action starter pills (`partially verified` — live desktop UI pending restart) | F27 |
+| Room title header with circular emblem & member-count subtitle (`partially verified` — live desktop UI pending restart) | F28 |

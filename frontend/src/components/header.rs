@@ -14,44 +14,50 @@ impl GlobalChatApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let cur_room = self.active_room.clone();
+        let is_dm = cur_room.starts_with("DM: ");
+        let room_label = cur_room.strip_prefix("DM: ").unwrap_or(&cur_room).to_string();
         let meta = self.room_metadata.get(&cur_room).cloned().unwrap_or_default();
         let avatar_path = meta
             .avatar_path
             .clone()
             .filter(|p| std::path::PathBuf::from(p).exists());
-        let desc = if cur_room.starts_with("DM: ") {
-            "Direct conversation".to_string()
-        } else if !meta.description.trim().is_empty() {
-            meta.description.clone()
-        } else {
-            String::new()
-        };
-
-        let human_count = self
-            .participants
-            .iter()
-            .filter(|p| p.principal_type == "HUMAN")
-            .count();
-        let ai_count = self
-            .participants
-            .iter()
-            .filter(|p| p.principal_type != "HUMAN" && p.principal_type != "SYSTEM")
-            .count();
-        let show_full_stats = vp_w == 0.0 || vp_w >= 880.0;
         let show_desc = vp_w == 0.0 || vp_w >= 860.0;
-        let participants_label = if show_full_stats {
-            format!(
-                "{} {} · {} AI",
-                human_count,
-                if human_count == 1 { "person" } else { "people" },
-                ai_count
-            )
+        let member_count = self
+            .participants
+            .iter()
+            .filter(|p| p.principal_type != "SYSTEM")
+            .count();
+        let member_subtitle = if is_dm {
+            "Direct conversation".to_string()
         } else {
-            format!("{} · {} AI", human_count, ai_count)
+            let count_label = if member_count == 1 {
+                "1 member".to_string()
+            } else {
+                format!("{} members", member_count)
+            };
+            if show_desc && !meta.description.trim().is_empty() {
+                format!("{} · {}", count_label, meta.description.trim())
+            } else {
+                count_label
+            }
         };
         let search_active = self.search_active;
         let is_maximized = window.is_maximized();
-        let right_open = self.visible_right;
+        let is_harness = self.workspace_mode == WorkspaceMode::Harness;
+        let right_open = self.visible_right && !is_harness;
+        let cur_left_w = self.left_width_anim.value;
+        let use_rail_left = self.left_sidebar_rail && cur_left_w <= LEFT_SIDEBAR_RAIL_WIDTH + 4.0;
+        let left_inner_w = if use_rail_left {
+            LEFT_SIDEBAR_RAIL_WIDTH
+        } else {
+            self.left_width
+        };
+        let left_offset_x = -(left_inner_w - cur_left_w).max(0.0);
+        let left_opacity = 0.25 + 0.75 * (cur_left_w / left_inner_w.max(1.0)).clamp(0.0, 1.0);
+        let cur_right_w = if is_harness { 0.0 } else { self.right_width_anim.value };
+        let right_inner_w = self.right_width;
+        let right_opacity = 0.25 + 0.75 * (cur_right_w / right_inner_w.max(1.0)).clamp(0.0, 1.0);
+        let right_settled_captions = right_open && cur_right_w >= right_inner_w - 0.5;
 
         div()
             .id("window-chrome-bar")
@@ -61,8 +67,22 @@ impl GlobalChatApp {
             .h(px(HEADER_HEIGHT))
             .flex_shrink_0()
             .bg(rgb(BG_CANVAS()))
-            .when(self.visible_left, |bar| {
-                bar.child(self.render_left_chrome_slot(compact, cx))
+            .when(cur_left_w >= 0.5, |bar| {
+                bar.child(
+                    div()
+                        .w(px(cur_left_w))
+                        .h(px(HEADER_HEIGHT))
+                        .flex_shrink_0()
+                        .overflow_hidden()
+                        .opacity(left_opacity)
+                        .child(
+                            div()
+                                .w(px(left_inner_w))
+                                .h_full()
+                                .ml(px(left_offset_x))
+                                .child(self.render_left_chrome_slot_view(compact, use_rail_left, false, cx)),
+                        ),
+                )
             })
             // Center Header Chrome
             .child(
@@ -74,23 +94,23 @@ impl GlobalChatApp {
                     .flex_col()
                     .bg(rgb(BG_CANVAS()))
                     .border_b_1()
-                    .border_color(rgb(BORDER_HAIRLINE()))
+                    .border_color(rgba(PANEL_HAIRLINE()))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .justify_between()
-                            .gap_2()
+                            .gap_3()
                             .h(px(HEADER_HEIGHT - TOP_RESIZE_EDGE_PX))
                             .mt(px(TOP_RESIZE_EDGE_PX))
-                            .pl_4()
-                            .pr_2()
+                            .pl_5()
+                            .pr_3()
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap_2()
+                                    .gap_2p5()
                                     .flex_1()
                                     .min_w(px(0.0))
                                     .h_full()
@@ -106,17 +126,11 @@ impl GlobalChatApp {
                                                 .size(px(28.0))
                                                 .flex_shrink_0()
                                                 .rounded_lg()
-                                                .bg(rgb(BG_SUBTLE()))
-                                                .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                .hover(|s| s.bg(rgb(BG_SUBTLE())))
                                                 .cursor_pointer()
-                                                .text_xs()
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(rgb(INK_PRIMARY()))
-                                                .child("☰")
+                                                .child(crate::icons::control_icon("menu").size(px(14.0)).text_color(rgb(INK_SECONDARY())))
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.left_sidebar_open = true;
-                                                    this.persist_ui_prefs();
-                                                    cx.notify();
+                                                    this.toggle_left_sidebar(cx);
                                                 })),
                                         )
                                     })
@@ -130,217 +144,304 @@ impl GlobalChatApp {
                                             .h_full()
                                             .min_w(px(0.0))
                                             .overflow_hidden()
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .min_w(px(0.0))
-                                                    .overflow_hidden()
-                                                    .when_some(avatar_path, |hdr, path| {
-                                                        hdr.child(
-                                                            gpui::img(std::path::PathBuf::from(path))
-                                                                .size(px(18.0))
-                                                                .rounded_md()
-                                                                .flex_shrink_0(),
-                                                        )
-                                                    })
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(rgb(INK_SUBTLE()))
-                                                            .flex_shrink_0()
-                                                            .child(if cur_room.starts_with("DM: ") { "@" } else { "#" }),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .text_color(rgb(INK_PRIMARY()))
-                                                            .truncate()
-                                                            .child(cur_room.strip_prefix("DM: ").unwrap_or(&cur_room).to_string()),
-                                                    )
-                                                    .when(meta.is_muted, |hdr| {
-                                                        hdr.child(compact_badge("Muted", BG_SUBTLE(), INK_MUTED(), None))
-                                                    }),
-                                            )
-                                            .when(show_desc && !desc.is_empty(), |hdr| {
+                                            .when(is_harness, |hdr| {
                                                 hdr.child(
                                                     div()
-                                                        .text_xs()
-                                                        .text_color(rgb(INK_MUTED()))
-                                                        .truncate()
-                                                        .child(desc),
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .min_w(px(0.0))
+                                                        .overflow_hidden()
+                                                        .child(
+                                                            crate::icons::control_icon("layers")
+                                                                .size(px(16.0))
+                                                                .text_color(rgb(ACCENT_INK())),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(15.5))
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(rgb(INK_PRIMARY()))
+                                                                .truncate()
+                                                                .child("Harness"),
+                                                        ),
+                                                )
+                                            })
+                                            .when(!is_harness, |hdr| {
+                                                let room_glyph = if is_dm {
+                                                    "mention"
+                                                } else if room_label.eq_ignore_ascii_case("Launch room") {
+                                                    "rocket"
+                                                } else {
+                                                    "hash"
+                                                };
+                                                hdr.child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2p5()
+                                                        .min_w(px(0.0))
+                                                        .overflow_hidden()
+                                                        .when_some(avatar_path.clone(), |row, path| {
+                                                            row.child(
+                                                                gpui::img(std::path::PathBuf::from(path))
+                                                                    .size(px(32.0))
+                                                                    .rounded_full()
+                                                                    .flex_shrink_0(),
+                                                            )
+                                                        })
+                                                        .when(avatar_path.is_none(), |row| {
+                                                            row.child(
+                                                                div()
+                                                                    .size(px(32.0))
+                                                                    .rounded_full()
+                                                                    .flex_shrink_0()
+                                                                    .bg(rgb(ACCENT_SOFT_BG()))
+                                                                    .border_1()
+                                                                    .border_color(rgba(SIDEBAR_GLASS_RIM()))
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .justify_center()
+                                                                    .child(
+                                                                        crate::icons::control_icon(room_glyph)
+                                                                            .size(px(15.0))
+                                                                            .text_color(rgb(ACCENT_INK())),
+                                                                    ),
+                                                            )
+                                                        })
+                                                        .child(
+                                                            div()
+                                                                .flex()
+                                                                .flex_col()
+                                                                .justify_center()
+                                                                .min_w(px(0.0))
+                                                                .overflow_hidden()
+                                                                .child(
+                                                                    div()
+                                                                        .flex()
+                                                                        .items_center()
+                                                                        .gap_1()
+                                                                        .min_w(px(0.0))
+                                                                        .overflow_hidden()
+                                                                        .child(
+                                                                            div()
+                                                                                .flex_shrink_0()
+                                                                                .text_size(px(14.5))
+                                                                                .line_height(px(18.0))
+                                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                                .text_color(rgb(ACCENT_INK()))
+                                                                                .child(if is_dm { "@" } else { "#" }),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .text_size(px(14.5))
+                                                                                .line_height(px(18.0))
+                                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                                .text_color(rgb(INK_PRIMARY()))
+                                                                                .truncate()
+                                                                                .child(room_label),
+                                                                        )
+                                                                        .when(meta.is_muted, |row| {
+                                                                            row.child(compact_badge("Muted", BG_SUBTLE(), INK_MUTED(), None))
+                                                                        }),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .text_size(px(11.5))
+                                                                        .line_height(px(14.0))
+                                                                        .text_color(rgb(INK_MUTED()))
+                                                                        .truncate()
+                                                                        .child(member_subtitle),
+                                                                ),
+                                                        ),
                                                 )
                                             }),
                                     ),
                             )
-                            // Right Controls + Participant Summary Pill (+ Native Caption Buttons if right sidebar hidden)
+                            // Right Controls (+ Native Caption Buttons if right sidebar hidden)
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap_1p5()
+                                    .gap_2()
                                     .flex_shrink_0()
                                     .child(
                                         div()
-                                            .id("btn-header-participants").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
-                                            .tooltip(simple_tooltip("View room participants & AI summary"))
-                                            .relative()
-                                            .cursor_pointer()
                                             .flex()
                                             .items_center()
-                                            .gap_1p5()
-                                            .px_2p5()
-                                            .py_1()
-                                            .rounded_full()
-                                            .bg(if self.header_participants_open { rgb(BG_ACTIVE_ROW()) } else { rgb(BG_SUBTLE()) })
-                                            .border_1()
-                                            .border_color(if self.header_participants_open { rgb(ACCENT_SOFT_BORDER()) } else { rgb(BORDER_HAIRLINE()) })
-                                            .hover(|s| s.bg(rgb(BG_HOVER())))
-                                            .child(bounds_tracker(cx.entity().downgrade(), |this, b| {
-                                                let changed = bounds_drifted(this.header_participants_bounds, b);
-                                                this.header_participants_bounds = b;
-                                                changed && this.header_participants_open
-                                            }))
-                                            .child(div().size(px(6.0)).rounded_full().bg(rgb(STATUS_READY_DOT)))
+                                            .gap_1()
                                             .child(
                                                 div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(rgb(INK_SECONDARY()))
-                                                    .child(participants_label),
+                                                    .id("btn-header-theme-toggle").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
+                                                    .tooltip(simple_tooltip(if is_dark() { "Switch to Light theme" } else { "Switch to Dark theme" }))
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .size(px(30.0))
+                                                    .rounded_full()
+                                                    .hover(|s| s.bg(rgb(BG_ROW_HOVER())).text_color(rgb(INK_PRIMARY())))
+                                                    .child(
+                                                        crate::icons::control_icon(if is_dark() { "sun" } else { "moon" })
+                                                            .size(px(15.5))
+                                                            .text_color(rgb(INK_MUTED())),
+                                                    )
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.appearance = if is_dark() { Appearance::Light } else { Appearance::Dark };
+                                                        apply_appearance(this.appearance, window.appearance());
+                                                        this.persist_ui_prefs();
+                                                        this.set_toast(if is_dark() { "Switched to Dark theme" } else { "Switched to Light theme" });
+                                                        window.refresh();
+                                                        cx.notify();
+                                                    })),
                                             )
-                                            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
-                                                let next = this.should_reopen_after_click(
-                                                    ev,
-                                                    this.header_participants_open,
-                                                    |s| s.header_participants_open,
-                                                );
-                                                this.dismiss_all_floating_overlays();
-                                                if next {
-                                                    this.overlay_anchor = ev.position();
-                                                    this.header_participants_open = true;
-                                                }
-                                                window.focus(&this.focus_handle);
-                                                cx.notify();
-                                            })),
+                                            .child(
+                                                div()
+                                                    .id("btn-header-palette").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
+                                                    .tooltip(simple_tooltip("Theme, accent color & density"))
+                                                    .relative()
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .size(px(30.0))
+                                                    .rounded_full()
+                                                    .bg(if self.palette_menu_open { rgba((BG_ROW_HOVER() << 8) | 0xff) } else { rgba(0x00000000) })
+                                                    .hover(|s| s.bg(rgb(BG_ROW_HOVER())).text_color(rgb(INK_PRIMARY())))
+                                                    .child(bounds_tracker(cx.entity().downgrade(), |this, b| {
+                                                        let changed = bounds_drifted(this.palette_btn_bounds, b);
+                                                        this.palette_btn_bounds = b;
+                                                        changed && this.palette_menu_open
+                                                    }))
+                                                    .child(
+                                                        crate::icons::control_icon("palette")
+                                                            .size(px(15.5))
+                                                            .text_color(if self.palette_menu_open { rgb(ACCENT_INK()) } else { rgb(INK_MUTED()) }),
+                                                    )
+                                                    .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                                                        let next = this.should_reopen_after_click(
+                                                            ev,
+                                                            this.palette_menu_open,
+                                                            |s| s.palette_menu_open,
+                                                        );
+                                                        this.dismiss_all_floating_overlays();
+                                                        if next {
+                                                            this.overlay_anchor = ev.position();
+                                                            this.palette_menu_open = true;
+                                                        }
+                                                        window.focus(&this.focus_handle);
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .when(!is_harness, |bar| {
+                                                bar.child(
+                                                    div()
+                                                        .id("btn-center-search").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
+                                                        .tooltip(simple_tooltip(&format!("Search messages in room ({})", platform_search_shortcut())))
+                                                        .cursor_pointer()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .size(px(30.0))
+                                                        .rounded_full()
+                                                        .bg(if search_active { rgba((BG_ROW_HOVER() << 8) | 0xff) } else { rgba(0x00000000) })
+                                                        .hover(|s| s.bg(rgb(BG_ROW_HOVER())).text_color(rgb(INK_PRIMARY())))
+                                                        .child(
+                                                            crate::icons::control_icon("search")
+                                                                .size(px(15.5))
+                                                                .text_color(if search_active { rgb(ACCENT_INK()) } else { rgb(INK_MUTED()) }),
+                                                        )
+                                                        .on_click(cx.listener(|this, _, window, cx| {
+                                                            this.search_active = !this.search_active;
+                                                            if this.search_active {
+                                                                this.active_input_field = ActiveInputField::SearchWorkspace;
+                                                                this.search_editor.update(cx, |ed, cx| ed.set_text(this.search_query.clone(), cx));
+                                                                window.focus(&this.search_editor.read(cx).focus_handle);
+                                                            } else {
+                                                                this.search_query.clear();
+                                                                this.active_input_field = ActiveInputField::ChatMessage;
+                                                                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                                                window.focus(&fh);
+                                                            }
+                                                            cx.notify();
+                                                        })),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id("btn-center-toggle-sidebar").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
+                                                        .tooltip(simple_tooltip(if right_open {
+                                                            "Hide room panel"
+                                                        } else {
+                                                            "Show room panel"
+                                                        }))
+                                                        .cursor_pointer()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .size(px(30.0))
+                                                        .rounded_full()
+                                                        .hover(|s| s.bg(rgb(BG_ROW_HOVER())).text_color(rgb(INK_PRIMARY())))
+                                                        .child(
+                                                            crate::icons::control_icon("panel_right")
+                                                                .size(px(15.5))
+                                                                .text_color(if right_open || self.right_overlay_open { rgb(ACCENT_INK()) } else { rgb(INK_MUTED()) }),
+                                                        )
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.toggle_right_sidebar(cx);
+                                                        })),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id("btn-center-more").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
+                                                        .tooltip(simple_tooltip("Room actions & settings"))
+                                                        .cursor_pointer()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .size(px(30.0))
+                                                        .rounded_full()
+                                                        .hover(|s| s.bg(rgb(BG_ROW_HOVER())).text_color(rgb(INK_PRIMARY())))
+                                                        .child(crate::icons::control_icon("more").size(px(15.5)).text_color(rgb(INK_MUTED())))
+                                                        .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                                                            let r = this.active_room.clone();
+                                                            let should_open = this.should_reopen_after_click(
+                                                                ev,
+                                                                this.room_context_menu.as_deref() == Some(r.as_str()),
+                                                                |s| s.room_context_menu.as_deref() == Some(r.as_str()),
+                                                            );
+                                                            this.dismiss_all_floating_overlays();
+                                                            if should_open {
+                                                                this.overlay_anchor = ev.position();
+                                                                this.room_context_menu = Some(r);
+                                                            }
+                                                            window.focus(&this.focus_handle);
+                                                            cx.notify();
+                                                        })),
+                                                )
+                                            }),
                                     )
-                                    .child(
-                                        div().id("btn-stop-all").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW()))).tooltip(simple_tooltip("Stop all agents and tools"))
-                                            .px_2().h(px(28.0)).flex().items_center().rounded(px(6.0))
-                                            .text_xs().text_color(rgb(INK_SECONDARY())).cursor_pointer()
-                                            .hover(|s| s.bg(rgb(STATUS_DANGER_BG())).text_color(rgb(STATUS_DANGER_INK())))
-                                            .child("Stop all")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Some(tx) = &this.cmd_tx {
-                                                    match tx.try_send(BackendCommand::EmergencyStop) {
-                                                        Ok(()) => {
-                                                            this.cancel_active_ui_generations();
-                                                            this.set_toast("Stopping agents and tools…");
-                                                        },
-                                                        Err(_) => this.set_toast("Unable to send stop request; close the application to stop its runtimes."),
-                                                    }
-                                                }
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("btn-center-search").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
-                                            .tooltip(simple_tooltip(&format!("Search messages in room ({})", platform_search_shortcut())))
-                                            .cursor_pointer()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .size(px(28.0))
-                                            .rounded_lg()
-                                            .bg(if search_active { rgb(BG_ACTIVE_ROW()) } else { rgb(BG_CANVAS()) })
-                                            .hover(|s| s.bg(rgb(BG_SUBTLE())).text_color(rgb(INK_PRIMARY())))
-                                            .text_sm()
-                                            .text_color(if search_active { rgb(ACCENT_INK()) } else { rgb(INK_MUTED()) })
-                                            .child("⌕")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.search_active = !this.search_active;
-                                                if this.search_active {
-                                                    this.active_input_field = ActiveInputField::SearchWorkspace;
-                                                    this.search_editor.update(cx, |ed, cx| ed.set_text(this.search_query.clone(), cx));
-                                                    window.focus(&this.search_editor.read(cx).focus_handle);
-                                                } else {
-                                                    this.search_query.clear();
-                                                    this.active_input_field = ActiveInputField::ChatMessage;
-                                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
-                                                    window.focus(&fh);
-                                                }
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("btn-center-toggle-sidebar").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
-                                            .tooltip(simple_tooltip(if right_open {
-                                                "Hide room panel"
-                                            } else {
-                                                "Show room panel"
-                                            }))
-                                            .cursor_pointer()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .size(px(28.0))
-                                            .rounded_lg()
-                                            .bg(if right_open { rgb(BG_SUBTLE()) } else { rgb(BG_CANVAS()) })
-                                            .hover(|s| s.bg(rgb(BG_HOVER())).text_color(rgb(INK_PRIMARY())))
-                                            .text_xs()
-                                            .text_color(if right_open { rgb(INK_PRIMARY()) } else { rgb(INK_MUTED()) })
-                                            .child("◫")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.right_sidebar_open = !this.right_sidebar_open;
-                                                this.persist_ui_prefs();
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("btn-center-more").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
-                                            .tooltip(simple_tooltip("Room actions & settings"))
-                                            .cursor_pointer()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .size(px(28.0))
-                                            .rounded_lg()
-                                            .hover(|s| s.bg(rgb(BG_SUBTLE())).text_color(rgb(INK_PRIMARY())))
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(rgb(INK_MUTED()))
-                                            .child("•••")
-                                            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
-                                                let r = this.active_room.clone();
-                                                let should_open = this.should_reopen_after_click(
-                                                    ev,
-                                                    this.room_context_menu.as_deref() == Some(r.as_str()),
-                                                    |s| s.room_context_menu.as_deref() == Some(r.as_str()),
-                                                );
-                                                this.dismiss_all_floating_overlays();
-                                                if should_open {
-                                                    this.overlay_anchor = ev.position();
-                                                    this.room_context_menu = Some(r);
-                                                }
-                                                window.focus(&this.focus_handle);
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .when(!right_open && !cfg!(target_os = "macos"), |row| {
-                                        row.child(div().w(px(1.0)).h(px(16.0)).bg(rgb(BORDER_HAIRLINE())).mx_0p5())
+                                    .when(!right_settled_captions && !cfg!(target_os = "macos"), |row| {
+                                        row.child(div().w(px(1.0)).h(px(14.0)).bg(rgba(PANEL_HAIRLINE())).mx_0p5())
                                             .child(render_windows_caption_controls(is_maximized))
                                     }),
                             ),
                     ),
             )
-            .when(right_open, |bar| {
-                bar.child(self.render_right_chrome_slot(is_maximized, compact, cx))
+            .when(cur_right_w >= 0.5, |bar| {
+                bar.child(
+                    div()
+                        .w(px(cur_right_w))
+                        .h(px(HEADER_HEIGHT))
+                        .flex_shrink_0()
+                        .overflow_hidden()
+                        .opacity(right_opacity)
+                        .child(
+                            div()
+                                .w(px(right_inner_w))
+                                .h_full()
+                                .child(self.render_right_chrome_slot(is_maximized, right_settled_captions, compact, cx)),
+                        ),
+                )
             })
     }
 
@@ -435,8 +536,8 @@ impl GlobalChatApp {
 impl GlobalChatApp {
     pub fn render_panel_resizer(&self, left: bool, cx: &mut Context<Self>) -> impl IntoElement {
         div().id(if left { "resize-navigation" } else { "resize-context" })
-            .w(px(6.)).h_full().flex_shrink_0().cursor_col_resize()
-            .bg(rgb(BORDER_HAIRLINE())).hover(|s| s.bg(rgb(ACCENT_SOFT_BORDER())))
+            .w(px(3.)).h_full().flex_shrink_0().cursor_col_resize()
+            .bg(rgba(0x00000000)).hover(|s| s.bg(rgb(ACCENT_SOFT_BORDER())))
             .tooltip(simple_tooltip("Drag to resize sidebar"))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 this.dismiss_all_floating_overlays();
@@ -445,31 +546,99 @@ impl GlobalChatApp {
             }))
     }
     pub fn render_appearance_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div().flex().flex_col().gap_2().child(section_label("Appearance"))
-            .child(div().flex().flex_wrap().gap_2().children([
-                (Appearance::Light, "Light"),
-                (Appearance::Dark, "Dark"),
-                (Appearance::Midnight, "Midnight"),
-                (Appearance::HighContrast, "High Contrast"),
-                (Appearance::System, "System"),
-            ].into_iter().map(|(mode, label)| {
-                div().id(SharedString::from(format!("appearance-{label}")))
-                    .px_3().py_2().rounded_md().cursor_pointer().focusable().tab_stop(true).border_1()
-                    .border_color(rgb(if self.appearance == mode { ACCENT_SOFT_BORDER() } else { BORDER_SUBTLE() }))
-                    .bg(rgb(if self.appearance == mode { BG_ACTIVE_ROW() } else { BG_SUBTLE() }))
-                    .text_color(rgb(INK_PRIMARY())).child(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.appearance = mode; apply_appearance(mode, window.appearance());
-                        this.persist_ui_prefs(); window.refresh(); cx.notify();
-                    }))
-            })))
-            .child(section_label("Message density"))
-            .child(div().flex().gap_2().children(["Compact", "Comfortable", "Spacious"].into_iter().enumerate().map(|(i, label)| {
-                div().id(("density", i)).px_3().py_2().rounded_md().cursor_pointer()
-                    .bg(rgb(if self.density == i as u32 { BG_ACTIVE_ROW() } else { BG_SUBTLE() }))
-                    .text_color(rgb(INK_PRIMARY())).child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| { this.density = i as u32; this.persist_ui_prefs(); cx.notify(); }))
-            })))
+        div().flex().flex_col().gap_3()
+            .child(
+                div().flex().flex_col().gap_1p5()
+                    .child(section_label("Color Palettes"))
+                    .child(div().grid().grid_cols(2).gap_2().children(ThemePalette::ALL.into_iter().map(|pal| {
+                        let (bg_m, sb, el, acc) = pal.swatches();
+                        let selected = self.theme_palette == pal && matches!(self.appearance, Appearance::Dark | Appearance::System);
+                        div().id(SharedString::from(format!("settings-palette-{}", pal.label())))
+                            .px_2p5().py_2().rounded_lg().cursor_pointer().focusable().tab_stop(true).border_1()
+                            .border_color(rgb(if selected { ACCENT_PRIMARY() } else { BORDER_HAIRLINE() }))
+                            .bg(rgb(if selected { BG_ACTIVE_ROW() } else { BG_CARD_SUBTLE() }))
+                            .hover(|s| s.bg(rgb(BG_HOVER())))
+                            .flex().items_center().justify_between().gap_2()
+                            .child(
+                                div().flex().flex_col().gap_0p5().min_w(px(0.0))
+                                    .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK_PRIMARY())).child(pal.label()))
+                                    .child(div().text_xs().text_color(rgb(INK_MUTED())).child(pal.personality())),
+                            )
+                            .child(
+                                div().flex().items_center().gap_1().flex_shrink_0()
+                                    .child(div().size(px(10.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(bg_m)))
+                                    .child(div().size(px(10.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(sb)))
+                                    .child(div().size(px(10.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(el)))
+                                    .child(div().size(px(10.0)).rounded_full().bg(rgb(acc))),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.theme_palette = pal;
+                                this.appearance = Appearance::Dark;
+                                this.accent = pal.default_accent();
+                                apply_theme_palette(pal);
+                                apply_appearance(Appearance::Dark, window.appearance());
+                                apply_accent(this.accent);
+                                this.persist_ui_prefs();
+                                window.refresh();
+                                cx.notify();
+                            }))
+                    }))),
+            )
+            .child(
+                div().flex().flex_col().gap_1p5()
+                    .child(section_label("Surface Mode"))
+                    .child(div().flex().flex_wrap().gap_1p5().children([
+                        (Appearance::Dark, "Dark"),
+                        (Appearance::Light, "Light"),
+                        (Appearance::Midnight, "Midnight"),
+                        (Appearance::HighContrast, "High Contrast"),
+                        (Appearance::System, "System"),
+                    ].into_iter().map(|(mode, label)| {
+                        div().id(SharedString::from(format!("appearance-{label}")))
+                            .px_2p5().py_1p5().rounded_lg().cursor_pointer().focusable().tab_stop(true).border_1()
+                            .border_color(rgb(if self.appearance == mode { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                            .bg(rgb(if self.appearance == mode { BG_ACTIVE_ROW() } else { BG_SUBTLE() }))
+                            .text_xs().font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(INK_PRIMARY())).child(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.appearance = mode; apply_appearance(mode, window.appearance());
+                                this.persist_ui_prefs(); window.refresh(); cx.notify();
+                            }))
+                    }))),
+            )
+            .child(
+                div().flex().flex_col().gap_1p5()
+                    .child(section_label("Accent override"))
+                    .child(div().flex().flex_wrap().gap_1p5().children(AccentColor::ALL.into_iter().map(|acc| {
+                        let selected = self.accent == acc;
+                        div().id(SharedString::from(format!("settings-accent-{}", acc.label())))
+                            .px_2p5().py_1p5().rounded_lg().cursor_pointer().focusable().tab_stop(true).border_1()
+                            .border_color(rgb(if selected { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                            .bg(rgb(if selected { BG_ACTIVE_ROW() } else { BG_SUBTLE() }))
+                            .flex().items_center().gap_1p5()
+                            .child(div().size(px(10.0)).rounded_full().bg(rgb(acc.swatch_hex())))
+                            .child(div().text_xs().font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).text_color(rgb(INK_PRIMARY())).child(acc.label()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.accent = acc;
+                                apply_accent(acc);
+                                this.persist_ui_prefs();
+                                window.refresh();
+                                cx.notify();
+                            }))
+                    }))),
+            )
+            .child(
+                div().flex().flex_col().gap_1p5()
+                    .child(section_label("Message density"))
+                    .child(div().flex().gap_1p5().children(["Compact", "Comfortable", "Spacious"].into_iter().enumerate().map(|(i, label)| {
+                        div().id(("density", i)).px_3().py_1p5().rounded_lg().cursor_pointer().border_1()
+                            .border_color(rgb(if self.density == i as u32 { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                            .bg(rgb(if self.density == i as u32 { BG_ACTIVE_ROW() } else { BG_SUBTLE() }))
+                            .text_xs().font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(INK_PRIMARY())).child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| { this.density = i as u32; this.persist_ui_prefs(); cx.notify(); }))
+                    }))),
+            )
     }
 }
 

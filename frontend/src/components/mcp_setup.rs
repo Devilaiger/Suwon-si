@@ -314,8 +314,8 @@ impl GlobalChatApp {
         let sec_btn_bg = if dark { 0xffffff0f } else { 0xffffffd1 };
         let sec_btn_hover = if dark { 0xffffff1c } else { 0xffffffff };
         let sec_btn_bd = if dark { 0xffffff29 } else { 0x0f172a24 };
-        let pri_btn_bg = if dark { 0x5b54e8 } else { 0x4f46e5 };
-        let pri_btn_hover = if dark { 0x6760f0 } else { 0x4338ca };
+        let pri_btn_bg = ACCENT_PRIMARY();
+        let pri_btn_hover = ACCENT_PRIMARY_HOVER();
         let pri_btn_bd = if dark { 0xc7d2fe6b } else { 0x4338ca8c };
 
         div()
@@ -526,7 +526,7 @@ impl GlobalChatApp {
                             .hover(|s| s.bg(rgb(pri_btn_hover)))
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(0xffffff))
+                            .text_color(rgb(ACCENT_ON_PRIMARY()))
                             .cursor_pointer()
                             .flex()
                             .items_center()

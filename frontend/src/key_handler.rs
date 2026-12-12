@@ -47,11 +47,21 @@ impl GlobalChatApp {
                 || self.composer_add_menu_open
                 || self.workspace_menu_open
                 || self.header_participants_open
+                || self.palette_menu_open
                 || self.ai_card_menu_participant_id.is_some()
+                || self.room_quick_menu_open
+                || self.person_menu_participant_id.is_some()
+                || self.sc_sort_menu_open
+                || self.sc_upload_menu_open
+                || self.shared_file_menu_id.is_some()
                 || self.room_context_menu.is_some()
                 || self.active_msg_menu.is_some()
                 || self.reaction_picker_msg_id.is_some()
+                || self.editing_message_id.is_some()
+                || self.new_chat_list_open
                 || self.search_active
+                || self.left_overlay_open
+                || self.right_overlay_open
                 || self.active_modal != ActiveModal::None)
         {
             self.handle_key_down(event, cx);
@@ -67,8 +77,38 @@ impl GlobalChatApp {
             if key == "enter" { self.navigate_search_result(if mods.shift { -1 } else { 1 }, cx); cx.stop_propagation(); }
             return;
         }
-        if self.active_input_field == ActiveInputField::SharedContextSearch
+        if key == "up"
+            && !mods.control
+            && !mods.alt
+            && !mods.shift
+            && !mods.platform
+            && self.active_modal == ActiveModal::None
+            && !self.tag_menu_open
+            && !self.command_open
+            && self.editing_message_id.is_none()
+            && self.composer_editor.read(cx).focus_handle.is_focused(window)
+            && self.composer_editor.read(cx).text().is_empty()
         {
+            if let Some(last_id) = self
+                .messages
+                .iter()
+                .rev()
+                .find(|m| crate::components::messages::is_self_chat_sender(&self.participants, m) && !m.text.trim().is_empty())
+                .map(|m| m.id.clone())
+            {
+                self.begin_edit_message(&last_id, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if self.active_input_field == ActiveInputField::SharedContextSearch
+            || (self.new_chat_list_open && self.active_input_field == ActiveInputField::NewChatListName)
+        {
+            if key == "enter" && self.new_chat_list_open {
+                self.create_custom_chat_list(cx);
+                cx.stop_propagation();
+                return;
+            }
             if !self.focus_handle.is_focused(window) {
                 window.focus(&self.focus_handle);
             }
@@ -96,6 +136,15 @@ impl GlobalChatApp {
                     | ActiveInputField::ModalRoomName
                     | ActiveInputField::ModalRoomDescription
                     | ActiveInputField::FileViewerSearch
+                    | ActiveInputField::PromptLibrarySearch
+                    | ActiveInputField::PromptTitleInput
+                    | ActiveInputField::PromptBodyInput
+                    | ActiveInputField::DocumentsModalSearch
+                    | ActiveInputField::HistoryModalSearch
+                    | ActiveInputField::AgentConfigInstructions
+                    | ActiveInputField::AgentConfigTask
+                    | ActiveInputField::AgentConfigModel
+                    | ActiveInputField::RenameSharedFileInput
             )
         {
             if !self.focus_handle.is_focused(window) {
@@ -149,10 +198,25 @@ impl GlobalChatApp {
                 cx.notify();
                 return;
             }
-            if self.workspace_menu_open || self.header_participants_open || self.ai_card_menu_participant_id.is_some() {
+            if self.workspace_menu_open
+                || self.header_participants_open
+                || self.palette_menu_open
+                || self.ai_card_menu_participant_id.is_some()
+                || self.room_quick_menu_open
+                || self.person_menu_participant_id.is_some()
+                || self.sc_sort_menu_open
+                || self.sc_upload_menu_open
+                || self.shared_file_menu_id.is_some()
+            {
                 self.workspace_menu_open = false;
                 self.header_participants_open = false;
+                self.palette_menu_open = false;
                 self.ai_card_menu_participant_id = None;
+                self.room_quick_menu_open = false;
+                self.person_menu_participant_id = None;
+                self.sc_sort_menu_open = false;
+                self.sc_upload_menu_open = false;
+                self.shared_file_menu_id = None;
                 cx.notify();
                 return;
             }
@@ -168,6 +232,12 @@ impl GlobalChatApp {
                 cx.notify();
                 return;
             }
+            if self.left_overlay_open || self.right_overlay_open {
+                self.left_overlay_open = false;
+                self.right_overlay_open = false;
+                cx.notify();
+                return;
+            }
             if self.active_msg_menu.is_some() {
                 self.active_msg_menu = None;
                 cx.notify();
@@ -180,6 +250,17 @@ impl GlobalChatApp {
             }
             if self.active_modal == ActiveModal::FileViewer {
                 self.close_file_viewer(cx);
+                return;
+            }
+            if self.editing_message_id.is_some() {
+                self.cancel_edit_message(cx);
+                return;
+            }
+            if self.new_chat_list_open {
+                self.new_chat_list_open = false;
+                self.new_chat_list_name.clear();
+                self.active_input_field = ActiveInputField::ChatMessage;
+                cx.notify();
                 return;
             }
             if self.replying_to.is_some() {
@@ -223,6 +304,18 @@ impl GlobalChatApp {
         let active_field = self.active_input_field;
 
         if key == "enter" {
+            if self.active_modal == ActiveModal::RenameSharedFile {
+                self.confirm_rename_shared_file(cx);
+                return;
+            }
+            if self.active_modal == ActiveModal::AgentConfig && self.active_input_field != ActiveInputField::AgentConfigInstructions {
+                self.save_agent_config(cx);
+                return;
+            }
+            if self.active_modal == ActiveModal::PromptLibrary && self.prompt_lib_new_open {
+                self.save_custom_prompt_template(cx);
+                return;
+            }
             if self.active_modal == ActiveModal::CreateRoom {
                 self.confirm_create_room(cx);
                 return;
@@ -339,6 +432,26 @@ impl GlobalChatApp {
             match active_field {
                 ActiveInputField::ModalRoomDescription => &mut self.room_form_desc,
                 _ => &mut self.room_form_name,
+            }
+        } else if self.active_modal == ActiveModal::Documents {
+            &mut self.docs_modal_search
+        } else if self.active_modal == ActiveModal::History {
+            &mut self.history_modal_search
+        } else if self.active_modal == ActiveModal::RenameSharedFile {
+            &mut self.rename_file_draft
+        } else if self.active_modal == ActiveModal::AgentConfig {
+            match active_field {
+                ActiveInputField::AgentConfigTask => &mut self.agent_config_task,
+                ActiveInputField::AgentConfigModel => &mut self.agent_config_model_draft,
+                _ => &mut self.agent_config_instructions,
+            }
+        } else if self.new_chat_list_open && active_field == ActiveInputField::NewChatListName {
+            &mut self.new_chat_list_name
+        } else if self.active_modal == ActiveModal::PromptLibrary {
+            match active_field {
+                ActiveInputField::PromptTitleInput => &mut self.prompt_lib_new_title,
+                ActiveInputField::PromptBodyInput => &mut self.prompt_lib_new_body,
+                _ => &mut self.prompt_lib_search,
             }
         } else if self.active_modal == ActiveModal::FileViewer {
             &mut self.viewer_search_query

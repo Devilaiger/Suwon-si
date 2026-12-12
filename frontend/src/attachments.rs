@@ -644,3 +644,111 @@ pub fn save_file_copy_native(_default_name: &str, _src_path: &Path) -> Result<Op
     Ok(None)
 }
 
+#[cfg(target_os = "windows")]
+pub fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+
+    unsafe {
+        let should_uninit = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let res = (|| -> Result<Option<PathBuf>, String> {
+            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)
+                .map_err(|e| format!("Failed to create folder dialog: {}", e))?;
+            dialog
+                .SetOptions(FOS_PICKFOLDERS)
+                .map_err(|e| format!("SetOptions failed: {}", e))?;
+            let _ = dialog.SetTitle(windows::core::w!("Upload Folder to Shared Context"));
+            if dialog.Show(None).is_err() {
+                return Ok(None);
+            }
+            let item = dialog.GetResult().map_err(|e| format!("GetResult: {}", e))?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| format!("GetDisplayName: {}", e))?;
+            let s = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0 as _));
+            Ok(s.map(PathBuf::from))
+        })();
+        if should_uninit {
+            CoUninitialize();
+        }
+        res
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+    Ok(None)
+}
+
+/// Recursively collects up to `max_files` regular files from dropped/picked file and folder paths.
+pub fn collect_supported_files_from_paths(paths: &[PathBuf], max_files: usize) -> Vec<PathBuf> {
+    fn import_metadata(path: &Path) -> Option<std::fs::Metadata> {
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if metadata.is_symlink() {
+            return None;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return None;
+            }
+        }
+        Some(metadata)
+    }
+
+    fn walk_dir(dir: &Path, depth: usize, max_files: usize, out: &mut Vec<PathBuf>) {
+        if out.len() >= max_files || depth > 5 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= max_files {
+                break;
+            }
+            let p = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || matches!(name.as_ref(), "node_modules" | "target") {
+                continue;
+            }
+            let Some(metadata) = import_metadata(&p) else {
+                continue;
+            };
+            if metadata.is_dir() {
+                walk_dir(&p, depth + 1, max_files, out);
+            } else if metadata.is_file() {
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if is_supported_extension(&ext).is_some() {
+                    out.push(p);
+                }
+            }
+        }
+    }
+
+    let mut collected = Vec::new();
+    for p in paths {
+        if collected.len() >= max_files {
+            break;
+        }
+        let Some(metadata) = import_metadata(p) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            walk_dir(p, 0, max_files, &mut collected);
+        } else if metadata.is_file() {
+            collected.push(p.clone());
+        }
+    }
+    collected
+}
+

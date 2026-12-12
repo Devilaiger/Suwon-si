@@ -27,6 +27,45 @@ if exist "%FRONTEND_EXE%.pending" (
     )
 )
 
+where cargo >nul 2>&1
+if errorlevel 1 if exist "%USERPROFILE%\.cargo\bin\cargo.exe" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+
+where cargo >nul 2>&1
+if errorlevel 1 (
+    if not exist "%FRONTEND_EXE%" (
+        echo [ERROR] cargo not found and "%FRONTEND_EXE%" does not exist.
+        exit /b 1
+    )
+    goto :after_frontend_build
+)
+
+where cl >nul 2>&1
+if not errorlevel 1 goto :run_cargo_build
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" (
+    call "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul
+    goto :run_cargo_build
+)
+if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" (
+    call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul
+    goto :run_cargo_build
+)
+if exist "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" (
+    call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
+)
+
+:run_cargo_build
+echo [0/2] Building latest Rust GPUI Frontend...
+pushd "%FRONTEND_DIR%"
+cargo build --release --bin global-chat-frontend
+set "BUILD_EXIT=%ERRORLEVEL%"
+popd
+if not "%BUILD_EXIT%"=="0" (
+    echo [ERROR] Frontend build failed with code %BUILD_EXIT%.
+    exit /b %BUILD_EXIT%
+)
+
+:after_frontend_build
+
 if not exist "%BACKEND_LOG_DIR%" mkdir "%BACKEND_LOG_DIR%" >nul 2>&1
 if not defined RUST_BACKTRACE set "RUST_BACKTRACE=1"
 
@@ -41,7 +80,8 @@ set "TASKKILL_EXE=%SystemRoot%\System32\taskkill.exe"
 if not exist "%TASKKILL_EXE%" set "TASKKILL_EXE=taskkill.exe"
 
 set "PY_EXE="
-for /f "usebackq delims=" %%E in (`py -3.10 -c "import sys; print(sys.executable)" 2^>nul`) do if not defined PY_EXE set "PY_EXE=%%E"
+if exist "%ROOT%\.venv\Scripts\python.exe" set "PY_EXE=%ROOT%\.venv\Scripts\python.exe"
+if not defined PY_EXE for /f "usebackq delims=" %%E in (`py -3.10 -c "import sys; print(sys.executable)" 2^>nul`) do if not defined PY_EXE set "PY_EXE=%%E"
 if not defined PY_EXE for /f "usebackq delims=" %%E in (`py -3 -c "import sys; print(sys.executable)" 2^>nul`) do if not defined PY_EXE set "PY_EXE=%%E"
 if not defined PY_EXE for /f "usebackq delims=" %%E in (`python -c "import sys; print(sys.executable)" 2^>nul`) do if not defined PY_EXE set "PY_EXE=%%E"
 if not defined PY_EXE goto :no_python

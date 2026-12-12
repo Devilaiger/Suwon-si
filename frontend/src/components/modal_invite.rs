@@ -10,7 +10,7 @@ fn glass_segment_tab(
     icon_label: Option<(&'static str, u32)>,
     text: &'static str,
 ) -> Stateful<Div> {
-    let active_bg = if dark { 0x5b54e8 } else { 0x4f46e5 };
+    let active_bg = crate::theme::ACCENT_PRIMARY();
     let active_bd = if dark { 0xa5b4fc73 } else { 0x4338ca80 };
     let hover_bg = if dark { 0xffffff0f } else { 0xffffffa6 };
     let idle_fg = if dark { 0xcbd5e1 } else { 0x475569 };
@@ -36,7 +36,7 @@ fn glass_segment_tab(
             .bg(rgb(active_bg))
             .border_1()
             .border_color(rgba(active_bd))
-            .text_color(rgb(0xffffff));
+            .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()));
     } else {
         d = d
             .border_1()
@@ -48,7 +48,7 @@ fn glass_segment_tab(
         d = d.child(
             div()
                 .text_xs()
-                .text_color(rgb(if active { 0xffffff } else { glyph_fg }))
+                .text_color(rgb(if active { crate::theme::ACCENT_ON_PRIMARY() } else { glyph_fg }))
                 .child(glyph),
         );
     }
@@ -795,7 +795,7 @@ impl GlobalChatApp {
                                                                         .cursor_pointer()
                                                                         .text_xs()
                                                                         .font_weight(gpui::FontWeight::BOLD)
-                                                                        .text_color(rgb(0xffffff))
+                                                                        .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                         .child("Validate key")
                                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                                             if this.ai_apikey_name.trim().is_empty() {
@@ -914,7 +914,7 @@ impl GlobalChatApp {
                                                                 .hover(|s| s.bg(if active { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_SUBTLE()) }))
                                                                 .text_xs()
                                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                                .text_color(if active { rgb(0xffffff) } else { rgb(crate::theme::INK_BODY()) })
+                                                                .text_color(if active { rgb(crate::theme::ACCENT_ON_PRIMARY()) } else { rgb(crate::theme::INK_BODY()) })
                                                                 .child(spec.display_name)
                                                                 .on_click(cx.listener(move |this, _, window, cx| {
                                                                     this.select_local_preset(idx, cx);
@@ -1283,7 +1283,7 @@ impl GlobalChatApp {
                                                                             .border_1()
                                                                             .border_color(if selected { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_DEFAULT()) })
                                                                             .text_xs()
-                                                                            .text_color(if selected { rgb(0xffffff) } else { rgb(crate::theme::INK_BODY()) })
+                                                                            .text_color(if selected { rgb(crate::theme::ACCENT_ON_PRIMARY()) } else { rgb(crate::theme::INK_BODY()) })
                                                                             .child(label)
                                                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                                                 this.select_discovered_local_model(&mid, cx);
@@ -1627,7 +1627,7 @@ impl GlobalChatApp {
                                                                         .cursor_pointer()
                                                                         .text_xs()
                                                                         .font_weight(gpui::FontWeight::BOLD)
-                                                                        .text_color(rgb(0xffffff))
+                                                                        .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                         .child("Connect model")
                                                                         .on_click(cx.listener(|this, _, window, cx| {
                                                                             this.connect_local_model(cx);
@@ -2117,7 +2117,7 @@ impl GlobalChatApp {
                                                                 .cursor_pointer()
                                                                 .text_xs()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(rgb(0xffffff))
+                                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                 .child("Done")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.active_modal = ActiveModal::None;
@@ -2356,7 +2356,7 @@ impl GlobalChatApp {
                                                                         .cursor_pointer()
                                                                         .text_xs()
                                                                         .font_weight(gpui::FontWeight::BOLD)
-                                                                        .text_color(rgb(0xffffff))
+                                                                        .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                         .child("Send invite")
                                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                                             this.request_room_invitation(Some(this.human_email.trim().to_string()), false, cx);
@@ -2398,7 +2398,7 @@ impl GlobalChatApp {
                                                                 .cursor_pointer()
                                                                 .text_xs()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(rgb(0xffffff))
+                                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                 .child(if link_copied { "✓ Copied" } else { "Copy Link" })
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.request_room_invitation(None, false, cx);
@@ -2423,7 +2423,7 @@ impl GlobalChatApp {
                                                                 .cursor_pointer()
                                                                 .text_xs()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(rgb(0xffffff))
+                                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                 .child("Done")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.active_modal = ActiveModal::None;
@@ -2471,7 +2471,7 @@ impl GlobalChatApp {
                                                                 .cursor_pointer()
                                                                 .text_xs()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(rgb(0xffffff))
+                                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                                 .child("Done")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.active_modal = ActiveModal::None;
@@ -2697,7 +2697,7 @@ impl GlobalChatApp {
                                                 .cursor_pointer()
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                .text_color(rgb(0xffffff))
+                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                                 .child("Save & Close")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.active_modal = ActiveModal::None;
@@ -3215,7 +3215,7 @@ impl GlobalChatApp {
                                     .bg(if !is_queue { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(if !is_queue { rgb(0xffffff) } else { rgb(crate::theme::INK_BODY()) })
+                                    .text_color(if !is_queue { rgb(crate::theme::ACCENT_ON_PRIMARY()) } else { rgb(crate::theme::INK_BODY()) })
                                     .child(if is_editing { "Edit Schedule" } else { "Schedule Delivery" })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sched_tab_queue = false;
@@ -3232,7 +3232,7 @@ impl GlobalChatApp {
                                     .bg(if is_queue { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(if is_queue { rgb(0xffffff) } else { rgb(crate::theme::INK_BODY()) })
+                                    .text_color(if is_queue { rgb(crate::theme::ACCENT_ON_PRIMARY()) } else { rgb(crate::theme::INK_BODY()) })
                                     .child(format!("Scheduled Queue ({})", pending_count))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sched_tab_queue = true;
@@ -3443,11 +3443,11 @@ impl GlobalChatApp {
                                             .py_2()
                                             .rounded_lg()
                                             .bg(rgb(crate::theme::ACCENT_PRIMARY()))
-                                            .hover(|s| s.bg(rgb(0x162c24)))
+                                            .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
                                             .cursor_pointer()
                                             .text_xs()
                                             .font_weight(gpui::FontWeight::BOLD)
-                                            .text_color(rgb(0xffffff))
+                                            .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                             .child(if is_editing { "Save Schedule Changes" } else { "Confirm Schedule" })
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.confirm_schedule_message(cx);
