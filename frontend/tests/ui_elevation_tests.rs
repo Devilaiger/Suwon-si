@@ -447,3 +447,66 @@ fn every_theme_preserves_wcag_contrast_and_distinct_pills() {
 
     apply_appearance(Appearance::Light, gpui::WindowAppearance::Light);
 }
+
+#[test]
+fn stitch_glass_invite_and_mcp_setup_contracts() {
+    use global_chat_frontend::components::mcp_setup::{
+        config_format_label, configuration, destination, highlight_mcp_config_spans, CLIENTS,
+    };
+    use global_chat_frontend::theme::{apply_appearance, contrast_ratio, is_dark, Appearance};
+
+    let sample_conn = serde_json::json!({
+        "participant_name": "Codex",
+        "server_url": "http://127.0.0.1:8765"
+    });
+
+    for (idx, _name) in CLIENTS.iter().enumerate() {
+        assert_eq!(config_format_label(idx), if idx == 0 { "TOML" } else { "JSON" });
+        let dest = destination(idx);
+        assert!(!dest.is_empty());
+        if idx == 0 {
+            let (left, right) = dest.split_once(" → ").expect("Codex destination uses arrow separator");
+            assert_eq!(left, "User config.toml");
+            assert_eq!(right, "mcp_servers");
+        }
+
+        let preview = configuration(idx, &sample_conn, false);
+        for dark in [true, false] {
+            let spans = highlight_mcp_config_spans(&preview, dark);
+            assert!(!spans.is_empty(), "Expected syntax spans for client index {idx} (dark={dark})");
+            let mut prev_end = 0usize;
+            for (range, style) in &spans {
+                assert!(range.start < range.end && range.end <= preview.len());
+                assert!(preview.is_char_boundary(range.start) && preview.is_char_boundary(range.end));
+                assert!(range.start >= prev_end, "Overlapping/out-of-order span {:?}", range);
+                assert!(style.color.is_some());
+                prev_end = range.end;
+            }
+        }
+    }
+
+    // Verify Stitch Glass syntax & pill token contrast for both Light and Dark glass wells
+    for (fg, bg, label) in [
+        (0xa5b4fc_u32, 0x0c0e18_u32, "Dark code key"),
+        (0x6ee7b7_u32, 0x0c0e18_u32, "Dark code string"),
+        (0x94a3b8_u32, 0x0c0e18_u32, "Dark code muted"),
+        (0x4f46e5_u32, 0xf8fafc_u32, "Light code key"),
+        (0x047857_u32, 0xf8fafc_u32, "Light code string"),
+        (0x64748b_u32, 0xf8fafc_u32, "Light code muted"),
+        (0xffffff_u32, 0x5b54e8_u32, "Dark active pill"),
+        (0xffffff_u32, 0x4f46e5_u32, "Light active pill"),
+        (0xc7d2fe_u32, 0x1e2038_u32, "Dark badge text"),
+        (0x4338ca_u32, 0xeef2ff_u32, "Light badge text"),
+    ] {
+        let ratio = contrast_ratio(fg, bg);
+        assert!(
+            ratio >= 4.5,
+            "[{label}] Contrast {ratio:.2}:1 below 4.5:1 (fg=0x{fg:06x}, bg=0x{bg:06x})"
+        );
+    }
+
+    apply_appearance(Appearance::Dark, gpui::WindowAppearance::Dark);
+    assert!(is_dark());
+    apply_appearance(Appearance::Light, gpui::WindowAppearance::Light);
+    assert!(!is_dark());
+}

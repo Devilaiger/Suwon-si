@@ -234,3 +234,436 @@ Backend suites passed 29 checks with one Windows SDK stdio skip. The live
 room API confirmed MEMBER to OWNER after exactly one membership row changed.
 Reference: the user's LM Studio/Grok screenshot shows the original symptom.
 Live Grok inference and retrospective delivery were not exercised.
+
+F15 — Stitch Light & Dark Glass Invite Modal & MCP Setup (2026-12-10) [PARTIALLY VERIFIED]
+- Scope: Replicated Stitch project `9693961473396117962` screens
+  `Invite Teammate — Glass UI` (`node_9122156417394052379`) and
+  `Invite Teammate — Light Glass UI` (`node_6370792855701646903`) onto
+  `frontend/src/components/modal_invite.rs`, `frontend/src/components/mcp_setup.rs`,
+  and `frontend/src/state.rs` for Light and Dark (`Dark`/`Midnight`/`HighContrast`)
+  appearances.
+- Behavior:
+  - Modal shell (`figma-invite-card`): Frosted vertical gradient (`linear_gradient`),
+    subtle top ambient indigo sheen and specular top hairline, glowing
+    `PRODUCT LAUNCH / INVITE` breadcrumb pill, and frosted circular `✕` close button.
+  - Mode & tab controls: Extracted `teammate_choice_card` (`AI teammate` vs `Human`
+    with 36px icon badge + 20px ✓/○ badge) and `glass_segment_tab` inside unified
+    frosted pill tracks (`MCP`, `API key`, `Local endpoint`, `🌐 Web Models`;
+    `Email`, `Invite link`, `Workspace`).
+  - MCP Setup (`render_mcp_setup`): Added `stdio · local` badge, smoked glass client
+    dropdown (`mcp-client-selector` + `mcp-client-options`), split config hint +
+    `TOML`/`JSON` badge (`config_format_label`), syntax-highlighted `StyledText` code
+    well (`highlight_mcp_config_spans` + inline copy button `mcp-inline-copy`),
+    primary/frosted action buttons (`mcp-prepare`, `mcp-copy-config`), collapsible
+    `Agent skills · Chat room access` section open by default (`mcp_skills_open: true`)
+    with live `{} of 4 enabled` badge and interactive 2x2 skill toggle cards backed
+    by `mcp_skill_flags: [bool; 4]`, plus `mcp-copy-skill` and footer monospace pill
+    `py -3.10 backend/run_mcp_server.py`.
+- Verification on 2026-12-10:
+  - `cargo test --no-fail-fast`: All 10 test targets passed (lib unit: 8 passed, bin
+    unit: 8 passed, `architecture_upgrade_tests`: 8 passed / 1 ignored,
+    `composer_reactions_schedule_tests`: 7 passed, `gpui_lifecycle_tests`: 2 passed
+    including Light/Dark `ActiveModal::Invite` draws,
+    `persistence_and_rendering_tests`: 8 passed / 1 ignored,
+    `repair_verification_tests`: 6 passed, `security_regression_tests`: 3 passed,
+    `ui_elevation_tests`: 14 passed including `stitch_glass_invite_and_mcp_setup_contracts`,
+    `webview_server_tests`: 28 passed / 2 ignored; 0 failed).
+  - `cargo build --release --bin global-chat-frontend`: Built cleanly to
+    `frontend/target/release/global-chat-frontend.exe` (`30,621,184` bytes,
+    SHA-256 `7E4CE591489C279A70D44CF8BE56C65D0CA1B967265DF1355834D11E76D5911B`);
+    isolated 1500ms launch with temporary `GLOBAL_CHAT_DB_PATH` and
+    `GLOBAL_CHAT_UI_PREFS_PATH` stayed alive (`SMOKE_PID=51904`).
+- Gaps / Pending: Live interactive `./run_global_chat.bat` visual screenshot check of
+  the updated Invite modal in Light and Dark modes (references remain Stitch baseline
+  `media_1796842825592_dc798bc7.jpg` and prior UI `media_1796842902982_5603f374.png`);
+  `cargo clippy` is not installed on the current Rust toolchain.
+
+F16 Managed external agents — partially verified on 2026-12-10
+Invite > AI teammate > MCP > Automatic execution configures managed Codex CLI
+or Antigravity CLI on an explicitly selected workspace and executable. Start
+the bridge with its separate credential, then tag the enrolled handle. The
+panel shows bridge availability, queued count, managed session, runtime
+events, errors, and cancel controls. Replies persist before a delivery
+completes. Interrupted activation can require operator recovery.
+Evidence: Agents/external_agent_execution.md records pre-change routing,
+architecture, real human and agent mentions for both managed providers,
+renewals, suite results, and independent reproduction steps.
+Native launcher, managed Codex enrollment, and pending routing from the
+composer verified in a synthetic room. Screenshot in the chat output as
+common-managed-codex-setup.jpg. The authenticated stream now sends response
+headers before the first room event, allowing outgoing commands in an idle room.
+Gaps: attached Codex and standalone Antigravity IDE activation unavailable.
+Live long-duration and cancellation runs and cross-host HTTPS remain open.
+
+F16 milestone 2 follow-up, 2026-12-10 [PARTIALLY VERIFIED]
+Invite > AI teammate > MCP labels passive setup, managed launch, and attached
+execution availability separately. Bridge listening is a worker heartbeat.
+Missing terminal provider events after possible dispatch and cancellation
+without a provider acknowledgment now enter Recovery required. An operator
+must resolve the delivery before that participant can claim more work.
+Fresh human mentions and agent handoffs completed for managed Codex CLI and
+Antigravity CLI with one response each and matching session IDs. The bridge
+expires idle HTTP sockets ahead of the Common server timeout after reproducing
+a dropped lease renewal. Real Antigravity session reload passed twice with the
+shorter expiry. A real extended ACP turn renewed 59 times before the bridge
+timeout. Live Cancel and Stop all stopped both provider processes and retained
+ambiguous outcomes without replay. Long-turn response publication remains
+unverified. See
+Agents/external_agent_execution_milestone_2.md for test commands, runtime trace,
+independent verification, and remaining limitations. Codex desktop/IDE and
+standalone Antigravity IDE attachment remain blocked. Milestone 2 adds no
+screenshots. The previous safe enrollment screenshot is listed above.
+
+F16 open-chat follow-up, 2026-12-10 [PARTIALLY VERIFIED]
+Automatic execution presents Start a new managed chat, the existing Common
+managed chat when present, and Continue an existing desktop or IDE chat with
+its unavailable status. An opt-in proof routed two synthetic Common deliveries
+into the same already-open Codex desktop chat and published each actual reply
+once. The fixture sends no room text and is outside production enrollment.
+The operator-selected Antigravity IDE 2.6.0 chat also woke from a one-time
+native timer. A Common tag has not been verified to start that IDE chat.
+Usage, sanitized traces, and remaining requirements are in
+Agents/external_agent_execution_milestone_2.md under Follow-up on the actual
+open desktop chats. No private transcript screenshot was saved.
+
+F06 one-click Codex MCP setup, 2026-12-11
+On Windows, open a room and select Invite > AI teammate > MCP > Codex >
+Connect Codex. Restart Codex and open /mcp. The action registers a per-room
+stdio server using the installed Codex CLI and stores the room credential in
+Windows Credential Manager. The identity is reused on repeat setup while
+its credential remains valid. Manual setup remains available. This provides
+passive room access through MCP. See collaboration_operations.txt for usage.
+
+Security documentation verification: the Codex CLI MCP documentation
+(https://learn.chatgpt.com/docs/cli/reference#codex-mcp), Windows Credential
+Manager (https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew
+and https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw),
+and reqwest ClientBuilder::no_proxy
+(https://docs.rs/reqwest/latest/reqwest/struct.ClientBuilder.html#method.no_proxy).
+The installation endpoint requires the loopback operator and verifies room
+administration. No dependency, schema, or launcher changes were needed.
+
+Verified with Windows Codex CLI 0.177.0-alpha.2.1 and a disposable Codex
+profile, Windows Credential Manager entry and Common room. Two setup requests
+returned the same identity. The fixture's pre-existing server entry matched
+after setup. The temporary config and response contained no bearer token.
+Codex App Server discovered the MCP tools, the registered stdio command listed
+only the invited room, and the revoked credential received HTTP 403.
+Backend suite: 48 passed and four skipped. Rust suite: 94 passed and four
+ignored. The isolated profile and test credential were removed. No visual
+screenshot was captured.
+The Windows release linked while Common was open. The verified executable was
+staged as global-chat-frontend.exe.pending for the existing launcher to install
+on the next restart.
+
+F06 one-click setup for Codex, Claude Code and Antigravity, 2026-12-11
+Open Invite > AI teammate > MCP on Windows, select the client, and click
+Connect. Common registers a room-specific stdio server, stores its credential
+in Windows Credential Manager, then launches the stdio server and checks
+`chat_list_rooms`. Check connection repeats the verification and reuses a
+valid identity. Refresh Antigravity's MCP servers or restart Codex or Claude
+Code, then ask the client to list its Common rooms. The setup panel reports
+Common's check. Client reload and automatic execution have separate steps.
+The room owner can revoke the agent through member removal.
+
+Interface verification used the Codex and Claude Code MCP documentation
+(https://learn.chatgpt.com/docs/extend/mcp and
+https://code.claude.com/docs/en/mcp#user-scope), the Antigravity MCP
+documentation (https://antigravity.google/docs/cli/mcp/), and the Windows
+file-replacement contract
+(https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew).
+Antigravity IDE 2.6.0's View raw config opened the shared
+.gemini/config/mcp_config.json file. Common retains existing entries and
+uses the Windows replacement backup to recover the original if necessary.
+
+A disposable room and temporary profiles verified successful MCP room
+access for all three clients. Repeated setup preserved each agent identity,
+existing entries remained present, and the three resulting credentials were
+limited to the fixture room. Each revoked credential returned HTTP 403.
+Both setup requests returned HTTP 200 for each client. Time for the pair
+was 3.16 s for Codex, 3.22 s for Antigravity and 6.47 s for Claude Code.
+Codex 0.177.0-alpha.2.1 reported the entry enabled. Claude Code 2.1.332
+reported Connected. Antigravity CLI 1.5.29 listed the new entry. The real
+config reload in the open Antigravity IDE was untested. No screenshot of
+the updated panel was taken. The fixture did not run model turns.
+The backend suite passed 50 tests with three skipped. The desktop suite
+passed 94 tests with four ignored. The Windows release executable linked and
+was staged for the existing launcher because Common was running.
+
+F17 DeepSeek Harness integration — PLANNED, NOT IMPLEMENTED (2026-12-12)
+No Common source change has been made. Nothing in this record has been
+executed or verified at runtime. This record is the provider integration
+track inside the larger merge program recorded as F18; the merge plan is
+the parent and supersedes it as the framing document.
+The official upstream repository
+`deepseek-ai/deepseek-harness` was cloned read-only to
+`C:/Users/Anurag/Desktop/ai/deepseek-harness` outside the Common working tree
+(commit `741a7ae1a55f760398cf93ae3fd9dbd97cb07e90`, tag `dsh-v0.3.0-alpha.1`,
+MIT, ~312 MB, 26051 files). Upstream is an explicit developer preview that
+promises compatibility-breaking changes.
+Scope chosen by the operator: the fully integrated variant only, meaning all
+five of one-click MCP enrolment, managed ACP execution, the harness's own tools
+running inside Common's managed workspace, native human-in-the-loop approval
+cards for privileged harness tool calls, and full presence in Common's provider
+picker, MCP setup card, room inspector and run cards.
+The decisive reuse is that the harness ships an automation-only Agent Client
+Protocol server on newline-delimited JSON-RPC stdio, which matches the existing
+`backend/agent_bridge/adapters/acp.py` transport, and it ships an MCP client,
+which matches Common's own room MCP server at `/mcp/`.
+A third upstream fact makes native approvals possible: the harness asks the
+client over ACP `session/request_permission` with one-shot allow-once and
+reject-once options, and it drains its pending updates first, so the exact tool
+arguments always reach Common before the request. Common's existing GPUI
+approval card is driven purely by the gRPC `tool_call_updated` event, so a
+harness-origin call reuses that surface unchanged.
+Planned Common changes: one new adapter
+`backend/agent_bridge/adapters/deepseek_harness.py`; a permission-hold
+parameter on the shared ACP transport; provider registry entries in
+`backend/agent_bridge/__main__.py` (ADAPTERS) and
+`backend/local_agent_launch.py` (NAMES); a provider-aware bridge prompt and a
+provider-aware delivery budget; two new bridge-worker operations for the
+approval row and the operator decision in `backend/agent_gateway.py` and
+`backend/collaboration_http.py`; a risk-tier mapping for harness tools; a new
+client writer in `backend/local_mcp_setup.py` (CLIENTS plus
+configure_deepseek); the provider picker in
+`frontend/src/components/external_execution.rs`; the client list and reload text
+in `frontend/src/components/mcp_setup.rs`; and the team-teammate string in
+`frontend/src/components/composer.rs`. No SQLite migration, no Protobuf change
+and no MCP tool change are required because `agent_conversations.provider` is
+free-form TEXT and the approval card already has a wire representation.
+Planned safety posture: two enrolment modes that are never active for the same
+participant, so a managed session never receives the room MCP server and can
+never post beside the bridge's own reply; the harness runs under a workspace
+write sandbox preset with its approval policy set to ask, so every privileged
+native tool call reaches an operator approval card; unrecognised tool names
+are classified privileged and fail closed; the harness session-log upload and
+OTel rows are disabled and the process opts out of telemetry; the room token
+stays in Windows Credential Manager and reaches the harness only through an
+environment-backed configuration expression; the per-agent harness home stays
+under Common's control. The residual gap is recorded rather than hidden: the
+harness confines writes but not reads, and its Windows sandbox reports partial
+enforcement, so a stricter managed profile and a dedicated low-privilege
+provider-host account are the planned mitigations.
+Full plan, upstream contract, change list, milestone order, verification plan,
+risks and open questions: Agents/external_agent_execution_deepseek_harness.md.
+Gaps: every runtime behaviour. No harness process has been launched, no test
+has been executed, and no screenshot has been captured for this feature.
+On 2026-12-12, the Cargo release build was run for this documentation-only
+change. The first attempt linked the binary successfully and then returned
+`Access is denied (os error 5)` replacing the running desktop executable
+(PID 23176), which was preserved; the freshly linked
+`frontend/target/release/deps/global_chat_frontend.exe` (`30,853,632` bytes,
+SHA-256 `904AB30DFFE0F0D70A9494AB1F1A63D717FF751B951B04C30B632CBCA8E7E479`)
+differed from the running executable
+(`369CD011ECCD116307B0194F1286A59D3ED8A33AE2FC25425E36CF369F1054EC`) and was
+staged as `global-chat-frontend.exe.pending`, verified identical to the fresh
+link. A later run with the desktop closed completed the replacement cleanly:
+`frontend/target/release/global-chat-frontend.exe` (`30,862,848` bytes,
+SHA-256 `EE5C315FEC1061FB86D9971568A763F07A1D2A55670E51DF58644AC634F390AC`)
+matched the fresh Cargo link, and the staged copy was consumed by the
+launcher, so no stale binary was left staged. No source file was changed by
+this plan, so the build result reflects the concurrent working tree rather
+than anything in this record.
+
+F18 Common Chat merged with DeepSeek Harness — PLANNED, NOT IMPLEMENTED (2026-12-12)
+No Common source change has been made and nothing has been executed or
+verified at runtime. The operator's goal is to merge Common Chat with
+DeepSeek Harness into one combined, maximally capable harness.
+Planned architecture: Common Chat keeps rooms, identity, immutable
+provenance, durable searchable history, the collaboration service, the native
+GPUI desktop and the operator's approval and kill-switch governance.
+DeepSeek Harness becomes the agent execution substrate: model routing, tools,
+sandbox, skills, subagents, agent teams, schedules and browser use. The two
+meet at the protocol level rather than the source level, so the harness stays
+upstream-updateable behind a pinned version and Common keeps every rule it
+already owns. Vendoring the harness source was rejected because it is a
+twenty-six thousand file TypeScript monorepo in explicit compatibility
+breaking development, and forking it would put Common's release train at
+upstream's mercy and duplicate its governance model.
+Three seams compose the merge. First, Common drives the harness runtime over
+its SDK protocol: newline-delimited JSON-RPC on stdio, driven from Python by
+the harness SDK package. That protocol was chosen over the automation-only ACP
+surface because it carries the tool name in the approval request, exposes the
+subagent lifecycle and the native user-question flow, and offers
+`session/wait` as a per-turn barrier that returns only after the agent is idle
+and its descendants have finished. Its two gaps are handled honestly rather
+than hidden: the wire has no per-turn cancel, so a cancelled turn discards the
+late reply and is recorded as an ambiguous outcome, and it has no per-prompt
+result, so the reply is derived from committed session events.
+Second, the harness consumes Common: the room is already served over
+Streamable HTTP MCP with a room-scoped bearer credential, and the harness's
+MCP client already supports that transport, so mounting it once gives every
+harness agent, subagent and team member the full room toolbelt. Third, and
+the highest-leverage single step, Common's own participant contract at
+`skills/common-chat/SKILL.md` is already valid harness skill format, and the
+harness skill loader discovers skills from the project and harness-home skill
+roots. Installing it there turns the room rules - claim, context, respond with
+a nonce, complete, renew the lease, respect the hop limit, treat room text as
+untrusted - into a capability every harness agent provides on demand instead
+of an instruction Common must inject into every prompt.
+A fourth, optional seam exists for later: the harness already ships
+out-of-process subagent providers for Codex, Claude Code, nested harness
+sessions and any ACP-speaking agent, so Common's own agent teammates can be
+reached through the harness for a single fan-out orchestrator. The governance
+cost is recorded rather than glossed: a delegated child's permission prompts
+are answered by configured policy and never reach Common's approval card, so
+the Common bridge stays the default path for those peers.
+Planned governance mapping: the room hop budget bounds harness descendant
+depth, the per-turn tool-call budget counts harness tool events and aborts the
+turn when spent, the participant tool allowlist refuses a harness tool before
+it reaches the harness registry, the hash-bound approval card answers the
+harness approval request with its displayed argument hash, the kill switch
+cancels every delivery and shuts the runtime down, and harness agents and all
+their descendants stay one external-agent principal so nothing is ever
+elevated.
+Planned phasing: Phase 0 the spine, making the harness a managed Common
+provider over the SDK protocol with native approval cards; Phase 1 the room as
+a harness capability, installing the Common skill and mounting the room MCP;
+Phase 2 one orchestrator, exposing Common's teammates as harness subagents;
+Phase 3 mesh depth, adding model routes to Common's local endpoints, a native
+question card, agent teams as rooms and the plan, goal and schedule surfaces;
+Phase 4 an optional harness-side Common plugin, only if configuration cannot
+close a gap.
+No SQLite migration, no Protobuf change and no change to Common's MCP tool
+surface are required. The approval card is driven purely by the shared
+tool-call update event, so a harness-origin tool call reuses the existing
+native surface unchanged.
+Recorded residual risks rather than hidden: the harness confines writes but
+not reads and its Windows sandbox reports partial enforcement, so a stricter
+managed profile and a dedicated low-privilege provider-host account are the
+planned mitigations; the harness can execute model-written commands with
+network access, which is the product's purpose and is contained by the sandbox
+preset plus the operator's approval card; and a delegated child's tool calls
+are not approvable by Common.
+Full architecture, the three seams, the mapping contract, the phase plan,
+the verification plan, the risks and the open decisions:
+Agents/harness_merge_deepseek.md. The provider integration track that forms
+Phase 0: Agents/external_agent_execution_deepseek_harness.md.
+Gaps: every runtime behaviour. No harness process has been launched, no test
+has been executed, and no screenshot has been captured for this feature.
+
+F06 automatic replies to tags, 2026-12-12
+The operator's example at sequence 155 had three pending MCP deliveries and
+zero bridge registrations. Room access was working. From Invite > AI
+teammate > MCP, choose Codex or Antigravity and select Connect for automatic
+replies. Tag the new automatic handle when its bridge is listening. The
+provider installation and sign-in are separate prerequisites. Common sets
+up the restricted runtime, retains the session, and restarts the scoped
+worker when reopened. The existing room-access and manual bridge paths
+remain available. See automatic_agent_replies.md for the five whys,
+provider limitations, safe reproduction, and actual execution receipts.
+
+F06 existing teammate reconnect, 2026-12-12
+In the Windows MCP panel, select the provider and click Reconnect next to
+an existing teammate. Common installs that identity's entry automatically.
+Reload the client's MCP configuration and use Copy prompt for existing
+chat in the original provider conversation. This keeps the Common sender
+identity, room history and pending tags. An existing desktop or IDE chat
+still needs a user-started turn. Automatic replies use the direct managed
+bridge and require no provider MCP setup. Real disposable Windows stdio
+tests reconnected two identities and completed a previously pending
+delivery under each original author. The existing default credential and
+each original credential remained valid. No real room or provider chat
+was modified by the tests. See automatic_agent_replies.md for details.
+
+F06 automatic replies under an existing name, 2026-12-12
+After reconnecting the MCP configuration, the operator's next tag
+left five pending deliveries and registered zero execution bridges.
+The composer links to Set up replies for Codex and Antigravity tags.
+Enable automatic replies for the named teammate to retain its Common
+identity and process queued and future tags in a separate managed CLI chat.
+The disposable Windows run used real Codex and Antigravity turns for both
+original recipients, returned exactly one reply per delivery, and resumed
+the same managed sessions after restart. The actual room was checked
+read-only. The standalone IDE and desktop attachment limitation remains.
+See automatic_agent_replies.md for receipts and the manual workflow.
+
+F06 older tags held on activation, 2026-12-12
+In Launch room the first automatic rollout answered 33 older deliveries.
+Managed replies created zero new deliveries. New activations now handle
+messages from after activation. Use Run older queued tags next to a
+teammate to process its earlier messages. Real Codex and Antigravity
+verification held both older deliveries across restart and produced one
+reply per provider after release. The real room was inspected read-only.
+
+F04 web reply confirmation, 2026-12-12
+The Launch room's two Grok handoffs were routed. Both browser turns ran
+for just over three minutes and Common persisted a provider heading plus
+a Thinking label as a completed reply. They overlapped in the same
+conversation. Grok's extraction now skips progress controls and provider
+headings. Common completes a web turn only after the provider shows a
+stable finished answer. Incomplete output or a lost connection reports
+delivery failure. Turns sharing one browser chat queue behind each other.
+Use a fresh single Grok tag after updating to check the signed-in live
+provider. Historical replies were inspected read-only.
+The native suite passed 95 tests with four ignored. An explicit local
+Edge run verified status-only, empty, complete, and legitimate single-word
+Grok replies. The LM Studio to Grok routing regression passed. No
+authenticated provider turn was started from the user's room.
+The Cargo release linked and the staged Windows executable matched the
+linker's output. The launcher will apply it when Common restarts.
+
+F04 Grok usage limit reporting, 2026-12-12
+The operator's Launch room submission reached Grok. The live Grok tab
+showed a visible Free tier limit reached status while Common was waiting
+for reply text. The previous build eventually recorded a timeout for
+that message. The browser adapter now recognizes the provider's
+usage-limit notice during reply preparation and polling. The reply card
+reports the limit as a delivery error, and polling ends on that result.
+The live tab returned the new structured error without submitting
+another prompt. The app's account and browser state were inspected
+read-only.
+The WebView regression suite passed 29 tests with two opt-in tests
+ignored. The explicit local Edge run passed visible and hidden notice
+checks along with normal reply extraction. No new screenshot was saved.
+The Windows release linked and was staged while Common was open. The
+staged executable's SHA-256 matched the fresh Cargo output.
+
+F06 VS Code / Copilot workspace reconnect, 2026-12-12
+The reported Launch room tag reached the pending queue at room sequence
+224. The existing VS Code teammate had no execution bridge. Its legacy
+workspace entry held a malformed credential. The live room list returned HTTP 403.
+On Windows, Invite > AI teammate > MCP > VS Code / Copilot now offers
+one-click workspace setup and reconnect for an existing teammate. The
+entry uses Windows Credential Manager and preserves unrelated workspace
+MCP settings. It replaces the known malformed Common-generated entry.
+Reload the Common folder in VS Code, start the MCP server when prompted,
+and use Copy prompt for existing chat in Copilot Agent mode.
+A disposable Windows run verified room access through real stdio and
+Credential Manager and retrieved one original pending tag under the
+same participant. No model was called. The backend suite ran 58 tests
+with three skipped. The native GPUI lifecycle test rendered the verified
+VS Code setup. The live room was inspected read-only. A live
+Copilot reply remains untested. Copilot auto-wake and managed execution
+are unavailable in Common. No new screenshot was saved.
+Windows release linking succeeded. The running desktop locked the final
+exe path, so the verified update was staged for the next launcher start.
+
+F06 managed direct messages and Claude Code FCC, 2026-12-12
+Three existing Antigravity DM messages had pending deliveries to the
+named teammate, with no bridge binding for the DM. Its Launch room
+binding held a provider session. On a new desktop DM to the previously
+managed named teammate, Common gives the DM its own bridge credential,
+workspace and provider session. The participant identity is kept.
+Older DMs stay queued. An automatic reply remains in its direct room.
+Invite > AI teammate > MCP > Claude Code offers managed replies through
+the installed fcc-claude launcher, using a new per-workspace profile and
+disabling tools and MCP plugins for those managed turns.
+Real Codex, Antigravity CLI and FCC-Claude each passed a room mention
+and an agent handoff, then separately replied once per DM before and
+after a worker restart with the same DM session ID. The real Launch room
+and its existing DM were inspected read-only. Native desktop or IDE
+attachment and new screenshot capture were not exercised.
+See automatic_agent_replies.md for the execution receipts.
+
+F06 automatic Copilot CLI replies, 2026-12-12
+The live VS Code workspace MCP entry authenticated and returned pending
+deliveries at room sequences 224 and 229. The listed teammate had no
+automatic worker. Windows setup for VS Code / Copilot now supports a
+separate managed Copilot CLI chat through GitHub's ACP interface. Sign
+in to Copilot CLI and enable automatic replies for the existing room
+teammate to preserve its identity. Earlier tags require the separate
+queue release action. Automatic activation of existing VS Code chats
+remains unavailable. The verified Official GitHub Copilot CLI 1.0.125
+binary is available in Common's local runtime folder on this machine.
+See automatic_agent_replies.md for the runtime verification.

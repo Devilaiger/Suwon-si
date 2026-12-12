@@ -429,6 +429,7 @@ impl DomScripts {
 
     /// Reads the complete newest assistant turn across all structural blocks (headings, paragraphs, lists, tables, code, math, images, charts/SVGs/canvases, links, quotes).
     pub fn read_newest_response(provider: ProviderType) -> String {
+        let grok = provider == ProviderType::Grok;
         let (turn_selector, stop_selector) = match provider {
             ProviderType::ChatGPT => (
                 "article[data-testid^=\"conversation-turn-\"], div[data-message-author-role=\"assistant\"], .agent-turn",
@@ -454,9 +455,24 @@ impl DomScripts {
 
         format!(r#"
 (() => {{
+    const grok = {grok};
+    if (grok && Array.from(document.querySelectorAll('[data-testid="usage-limit-notice"]')).some(el => {{
+        const style = window.getComputedStyle(el);
+        return el.getClientRects().length > 0 && style.visibility === 'visible'
+            && style.opacity !== '0' && !el.closest('[aria-hidden="true"]');
+    }})) {{
+        return JSON.stringify({{
+            success: false, found: false, count: 0, text: "", blocks: [], is_generating: false,
+            error_code: "provider_usage_limit",
+            error: "Grok’s usage limit has been reached. Try again after it resets."
+        }});
+    }}
+    const grokProgress = '.result-thinking, .thinking, .search-status, [role="status"], [data-testid="thinking"], [data-testid$="-thinking" i], [data-testid^="thinking-" i], [data-testid*="search-status" i]';
+    const grokAnswer = '.response-content-markdown, [data-testid="assistant-message-content"], [data-testid="response-content"]';
+    const isProgress = el => grok && !!el.closest(grokProgress);
     const rawCandidates = Array.from(document.querySelectorAll('{turn_selector}'));
     const filtered = rawCandidates.filter(el => {{
-        if (!el || el.closest('textarea, [contenteditable="true"], nav, aside, header')) return false;
+        if (!el || isProgress(el) || el.closest('textarea, [contenteditable="true"], nav, aside, header')) return false;
         const role = (el.getAttribute('data-message-author-role') || '').toLowerCase();
         const tid = (el.getAttribute('data-testid') || '').toLowerCase();
         if (role === 'user' || tid.includes('user-message') || tid === 'user') return false;
@@ -476,7 +492,7 @@ impl DomScripts {
         const searching = !!document.querySelector('[data-testid*="search" i], [class*="searching" i]');
         const thinking = !!document.querySelector('.result-thinking, [data-testid*="thinking" i], [class*="thinking" i]');
         const act = searching ? 'Searching' : (thinking ? 'Thinking' : (isGenerating ? 'Generating' : 'Processing'));
-        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating, activity_state: act }});
+        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || (grok && (thinking || searching)), activity_state: act }});
     }}
 
     const topTurns = filtered.filter(el => !filtered.some(other => other !== el && other.contains(el)));
@@ -516,6 +532,7 @@ impl DomScripts {
         if (!el || el.nodeType !== 1) return false;
         const tag = el.tagName.toLowerCase();
         if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'textarea' || tag === 'button') return true;
+        if (isProgress(el)) return true;
         if (el.getAttribute('role') === 'toolbar') return true;
         if (el.classList && (el.classList.contains('katex-html') || el.classList.contains('sr-only'))) return true;
         const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
@@ -554,7 +571,9 @@ impl DomScripts {
         if (/^h[1-6]$/.test(tag)) {{
             visited.add(el);
             const t = (el.innerText || inlineText(el) || '').trim();
-            if (t) blocks.push({{ type: 'heading', level: parseInt(tag.slice(1), 10) || 2, text: t }});
+            if (t && !(grok && /^grok$/i.test(t) && !el.closest(grokAnswer))) {{
+                blocks.push({{ type: 'heading', level: parseInt(tag.slice(1), 10) || 2, text: t }});
+            }}
             return;
         }}
 
@@ -727,7 +746,12 @@ impl DomScripts {
         }}
     }}).filter(Boolean);
 
-    const fullText = renderedParts.length > 0 ? renderedParts.join('\n\n') : (last.innerText || '').trim();
+    const fullText = renderedParts.length > 0 ? renderedParts.join('\n\n') : (grok ? '' : (last.innerText || '').trim());
+    if (grok && !last.matches(grokAnswer) && !last.querySelector(grokAnswer) &&
+        /^(?:(?:#+\s*)?grok\s*)?(?:(?:thinking|reasoning|searching|processing|generating)(?:\s*[.…]+)?\s*)?$/i.test(fullText)) {{
+        const phase = hasSearch ? 'Searching' : (hasThink || /thinking|reasoning/i.test(fullText) ? 'Thinking' : activityState);
+        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || hasThink || hasSearch, activity_state: phase }});
+    }}
 
     return JSON.stringify({{
         found: fullText.length > 0 || blocks.length > 0,

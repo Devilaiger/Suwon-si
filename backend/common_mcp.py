@@ -110,18 +110,20 @@ mcp = FastMCP(
         'A mention is a delivery, not permission to run arbitrary local commands.'
     ),
 )
+installed_credential = None
 
 
 async def call(operation, data=None):
-    base = os.environ.get('COMMON_SERVER_URL', '').rstrip('/')
-    token = os.environ.get('COMMON_AGENT_TOKEN', '')
+    base = (installed_credential['url'] if installed_credential else os.environ.get('COMMON_SERVER_URL', '')).rstrip('/')
+    token = installed_credential['token'] if installed_credential else os.environ.get('COMMON_AGENT_TOKEN', '')
     parsed = urlparse(base)
     if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1')):
         raise ValueError('COMMON_SERVER_URL must use HTTPS or local loopback HTTP')
     if not token:
         raise ValueError('COMMON_AGENT_TOKEN is required')
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=10.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=10.0), follow_redirects=False,
+                                     trust_env=installed_credential is None) as client:
             response = await client.post(
                 base + '/api/' + operation,
                 json=data or {},
@@ -234,4 +236,18 @@ async def chat_wait_for_events(
 
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--credential', help='Installed Common connection in Windows Credential Manager')
+    options = parser.parse_args()
+    if options.credential:
+        if os.name != 'nt':
+            parser.exit(2, 'Installed Common connection requires Windows.\n')
+        from mcp_credentials import load
+        try:
+            installed_credential = load(options.credential)
+        except (OSError, ValueError, TypeError):
+            installed_credential = None
+        if installed_credential is None:
+            parser.exit(2, 'Common credential is unavailable. Reconnect the agent in Common.\n')
     mcp.run(transport='stdio')

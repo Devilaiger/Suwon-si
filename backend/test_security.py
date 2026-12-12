@@ -81,6 +81,16 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
                 from check_ready import check_ready
                 self.assertEqual(await check_ready(f'127.0.0.1:{port}', token), 0)
                 self.assertEqual(await check_ready(f'127.0.0.1:{port}', 'wrong-session-token'), 1)
+                # The desktop starts processing sends and roster commands after response headers.
+                stream = stub.StreamEvents(metadata=[('authorization', 'Bearer ' + token)])
+                try:
+                    await stream.write(pb.ClientStreamEvent(
+                        subscribe_room=pb.SubscribeRoomCommand(room_id=self.room)))
+                    await asyncio.wait_for(stream.initial_metadata(), 2)
+                    await stream.done_writing()
+                    self.assertEqual(await asyncio.wait_for(stream.code(), 2), grpc.StatusCode.OK)
+                finally:
+                    stream.cancel()
         finally: await server.stop(0)
 
     async def test_stop_cancels_active_work(self):

@@ -2027,11 +2027,68 @@ async fn test_regression_i_real_edge_guest_dom_rejection_all_12_providers() {
         );
         assert_eq!(chal_rep.outcome, VerificationOutcome::ProviderUnavailable);
         assert_eq!(chal_rep.auth_state, ProviderAuthState::AuthenticationFailed);
+
+        let read_grok = DomScripts::read_newest_response(ProviderType::Grok);
+        for (html, expected) in [
+            (
+                r#"<div class="message-bubble"><h2>Grok</h2><div class="result-thinking">Thinking</div></div>"#,
+                None,
+            ),
+            (r#"<div class="message-bubble"><h2>Grok</h2></div>"#, None),
+            (
+                r#"<div class="message-bubble"><h2>Grok</h2><div role="status">Thinking</div><div class="response-content-markdown"><p>A real answer.</p></div></div>"#,
+                Some("A real answer."),
+            ),
+            (
+                r#"<div class="response-content-markdown"><p>Thinking</p></div>"#,
+                Some("Thinking"),
+            ),
+        ] {
+            let markup = serde_json::to_string(html).unwrap();
+            client.eval_json(&format!(
+                "document.body.innerHTML = {markup}; JSON.stringify({{ready:true}})"
+            )).expect("synthetic browser content");
+            let snapshot = client.eval_json(&read_grok).expect("Grok response snapshot");
+            assert_eq!(snapshot["found"], expected.is_some());
+            assert_eq!(snapshot["text"], expected.unwrap_or_default());
+        }
+        client.eval_json(r#"document.body.innerHTML = '<div class="response-content-markdown"><p>Previous answer</p></div><div role="status" data-testid="usage-limit-notice">Free tier limit reached</div>'; JSON.stringify({ready:true})"#)
+            .expect("synthetic Grok quota notice");
+        let limited = client.eval_json(&read_grok).expect("Grok quota snapshot");
+        assert_eq!(limited["success"], false);
+        assert_eq!(limited["error_code"], "provider_usage_limit");
+        assert_eq!(limited["found"], false);
+        client.eval_json(r#"document.querySelector('[data-testid="usage-limit-notice"]').hidden = true; JSON.stringify({ready:true})"#)
+            .expect("hide synthetic Grok quota notice");
+        let cleared = client.eval_json(&read_grok).expect("Grok snapshot without active quota notice");
+        assert_eq!(cleared["text"], "Previous answer");
+        eprintln!("Verified Grok response extraction and visible usage-limit detection in the local Edge fixture.");
+    } else {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&profile_dir);
+        panic!("The local Edge fixture did not expose a browser tab");
     }
 
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&profile_dir);
+}
+
+#[tokio::test]
+async fn browser_turns_are_serialized_for_one_conversation_without_locking_other_rooms() {
+    use global_chat_frontend::webview::WebViewManager;
+
+    let profile = std::env::temp_dir().join(format!("common-turn-lock-fixture-{}", std::process::id()));
+    let manager = WebViewManager::with_config(profile.clone(), false);
+    let first = manager.conversation_turn("launch::grok").await.lock_owned().await;
+    let second = manager.conversation_turn("launch::grok").await;
+    assert!(second.try_lock().is_err());
+    let other_room = manager.conversation_turn("another-room::grok").await;
+    assert!(other_room.try_lock().is_ok());
+    drop(first);
+    assert!(second.try_lock().is_ok());
+    let _ = std::fs::remove_dir(profile);
 }
 
 #[tokio::test]

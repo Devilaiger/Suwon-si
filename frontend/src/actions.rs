@@ -1101,6 +1101,7 @@ impl GlobalChatApp {
                             cancelled_ignored = true;
                         } else {
                             m.activity_state = Some("Failed".into());
+                            m.blocks.clear();
                             if let Some(dels) = attachment_deliveries {
                                 m.attachment_deliveries = dels;
                             }
@@ -1112,11 +1113,11 @@ impl GlobalChatApp {
                                     item.1 = "Authentication Required".into();
                                 }
                             } else {
-                                m.text = format!("⚠️ Delivery Error (Session remains authenticated): {}\n\nYou can retry or click Inspect on the {} card to view the browser.", error, prov_display);
+                                m.text = format!("⚠️ Delivery Error: {}\n\nClick Inspect on the {} card to check the browser.", error, prov_display);
                                 m.badge = "DELIVERY FAILED".into();
-                                m.footer_note = Some("⚠️ Delivery Failed — Click Retry below (No Re-Login Required)".into());
+                                m.footer_note = Some("⚠️ Delivery Failed".into());
                                 if let Some(item) = m.items.iter_mut().find(|(k, _)| k == "Execution State") {
-                                    item.1 = "Failed (Bridge / Upload Error)".into();
+                                    item.1 = "Failed".into();
                                 }
                             }
                             failed_msg = Some(m.clone());
@@ -1367,6 +1368,7 @@ impl GlobalChatApp {
             }
         }
         self.poll_room_deliveries(cx);
+        self.poll_external_execution(cx);
         // Expire transient banner after 4s and toast after 6s
         if let Some((_, ts)) = &self.room_created_banner {
             if ts.elapsed().as_secs_f32() >= 4.0 {

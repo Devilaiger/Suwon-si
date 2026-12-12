@@ -310,7 +310,36 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                     cx.notify();
                 }).unwrap();
                 cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                for (mode, step, client) in [
+                    (global_chat_frontend::theme::Appearance::Dark, global_chat_frontend::types::InviteStep::AiTeammate, 0),
+                    (global_chat_frontend::theme::Appearance::Light, global_chat_frontend::types::InviteStep::AiTeammate, 0),
+                    (global_chat_frontend::theme::Appearance::Light, global_chat_frontend::types::InviteStep::AiTeammate, 1),
+                    (global_chat_frontend::theme::Appearance::Dark, global_chat_frontend::types::InviteStep::AiTeammate, 4),
+                    (global_chat_frontend::theme::Appearance::Light, global_chat_frontend::types::InviteStep::HumanTeammate, 0),
+                ] {
+                    window.update(cx, |app, _, cx| {
+                        app.appearance = mode;
+                        app.invite_step = step;
+                        app.ai_subtab = global_chat_frontend::types::AiSubTab::ProviderAccount;
+                        app.mcp_client_index = client;
+                        if let Some(room) = app.room_ids.get(&app.active_room) {
+                            let connection = if client == 4 {
+                                serde_json::json!({"participant_id": "fixture-external-agent", "handle": "@copilot-fixture",
+                                    "server_name": "common-vscode-0123456789abcdef", "verified": true})
+                            } else { serde_json::json!({
+                                "participant_id": "fixture-external-agent", "token": "fixture-placeholder",
+                            }) };
+                            app.mcp_connections.insert(format!("{room}:{client}"), connection);
+                        }
+                        app.mcp_client_menu_open = mode == global_chat_frontend::theme::Appearance::Light && step == global_chat_frontend::types::InviteStep::AiTeammate;
+                        app.active_modal = global_chat_frontend::types::ActiveModal::Invite;
+                        cx.notify();
+                    }).unwrap();
+                    cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                }
                 window.update(cx, |app, _, cx| {
+                    app.mcp_client_menu_open = false;
+                    app.appearance = global_chat_frontend::theme::Appearance::Dark;
                     app.active_modal = global_chat_frontend::types::ActiveModal::None;
                     cx.notify();
                 }).unwrap();

@@ -303,6 +303,9 @@ class ChatOrchestratorService(pb2_grpc.ChatOrchestratorServicer):
                     raise ValueError("Unsupported stream command")
         reader = asyncio.create_task(read())
         try:
+            # The desktop waits for response headers before sending commands.
+            # An idle room can have no server events to carry those headers.
+            await context.send_initial_metadata(())
             while not context.done():
                 if reader.done():
                     reader.result()
@@ -332,14 +335,14 @@ class ChatOrchestratorService(pb2_grpc.ChatOrchestratorServicer):
         if request.room_id:
             await self.db.require_member(request.room_id,self.principal_id,write=True)
             if self.collaboration:
-                await self.db.execute_write("UPDATE collaboration_deliveries SET state='cancelled',lease_token=NULL WHERE state IN ('pending','claimed') AND message_id IN (SELECT id FROM messages WHERE room_id=?)",(request.room_id,))
+                await self.collaboration.gateway.stop_room(request.room_id)
             streams,calls = await self.orchestrator.stop(request.room_id)
         else:
             rooms = await self.db.fetch_all("SELECT room_id FROM room_participants WHERE participant_id=? AND room_role!='OBSERVER'",(self.principal_id,))
             streams,calls = 0,0
             for room in rooms:
                 if self.collaboration:
-                    await self.db.execute_write("UPDATE collaboration_deliveries SET state='cancelled',lease_token=NULL WHERE state IN ('pending','claimed') AND message_id IN (SELECT id FROM messages WHERE room_id=?)",(room['room_id'],))
+                    await self.collaboration.gateway.stop_room(room['room_id'])
                 a,b = await self.orchestrator.stop(room["room_id"])
                 streams,calls = streams+a,calls+b
         return pb2.EmergencyStopAllResponse(cancelled_streams=streams,terminated_tool_calls=calls)

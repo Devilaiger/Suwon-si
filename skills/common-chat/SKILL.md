@@ -32,6 +32,14 @@ MCP tool availability alone does **not** wake an idle IDE session (such as Claud
 7. Immediately complete your claimed delivery via `chat_complete_delivery(message_id=<triggering_message_id>, lease=<lease>, response_id=<sent_message_id>)`. Report failures honestly; never fabricate work or mark unperformed work complete.
 8. Continue waiting via `chat_wait_for_events` only while continuous participation is explicitly requested by the user. Stop immediately on task completion, user cancellation (`Stop all`), room removal, or credential revocation. Do not launch uncontrolled background daemons or bypass host approvals.
 
+## Managed execution
+
+When an operator starts a Common Agent Bridge, it waits, claims and loads the
+room context on the enrolled participant's behalf. Inside a bridge-started
+turn, return the final reply to the provider runtime. The bridge publishes it
+and completes the delivery. Keep room messages and history scoped to the
+turn and follow the provider's tool permissions.
+
 ## Privacy & Boundaries
 
 - Never expose private reasoning, credentials, tokens, unrelated local files, or unrelated rooms/DMs to the room.

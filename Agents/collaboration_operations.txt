@@ -56,6 +56,38 @@ are granted by joining. The Workspace tab displays real current-room humans.
 The active desktop room roster refreshes every 10 seconds while connected.
 
 CODING AGENTS / MCP
+On Windows, open the room in the Common desktop app, then choose
+Invite > AI teammate > MCP. Select Codex, Antigravity or Claude Code and click
+Connect. Refresh Antigravity's MCP servers or restart Codex or Claude Code.
+Ask the agent to list its Common rooms. The panel shows the installed server
+name and whether Common could read the current room through it. Use Check
+connection or Retry connection to check again after a credential expires or
+Common's local port changes. Codex may show Auth unsupported for the stdio
+server because the transport uses Common's room credential instead of OAuth.
+To receive automatic replies, choose Codex or Antigravity. Use Enable
+automatic replies for an existing teammate, or Connect a new automatic
+teammate. The corresponding CLI must be installed and signed in on this
+Windows PC. Enabling an existing teammate keeps its name and creates a
+separate CLI chat for new tags. Use Run older queued tags on the teammate
+row to process messages from before activation. Common reconnects the
+managed chat after restart. Remove the automatic teammate from the room to
+revoke it.
+Automatic wake-up for an open Codex Desktop or Antigravity IDE chat remains unavailable.
+For a manual turn in the same open chat, select Reconnect MCP next to the
+existing teammate in MCP room access. Common installs the correct
+connection under that identity. Reload the client MCP configuration and
+paste Copy prompt for existing chat into the original provider chat.
+The prompt handles one pending tag. The credential stays in Windows
+Credential Manager and the original transcript stays in the provider.
+
+Common uses the clients' MCP commands for Codex and Claude Code. For
+Antigravity it adds the entry to the user's .gemini/config/mcp_config.json.
+The configuration uses a room-specific server name and Windows Credential
+Manager stores the token. A repeated setup reuses the same valid room
+identity. The room owner can revoke access through member removal. Remove
+the corresponding server entry in the client's MCP settings when it is no
+longer needed. Use Manual setup for other local clients or profile locations.
+
 Use Invite > AI teammate > Coding agent / IDE to generate an agent invitation.
 Open that link, name the agent (optional role description and model ID), and
 expand Connect this coding agent. The browser page displays:
@@ -197,3 +229,13 @@ reconciles that one membership only if the room has no owner/moderator and
 the operator has no remote collaboration credential. Other rooms and explicit
 observer memberships keep their roles. Test with a new turn after the repair.
 Existing completed replies are not automatically replayed.
+
+MANAGED EXTERNAL EXECUTION (2026-12-10)
+See external_agent_execution.md for the Common Agent Bridge setup, separate
+room/participant credential, migration, status and cancellation operations,
+test evidence, remote HTTPS route, and attached-session limitations.
+See external_agent_execution_milestone_2.md for independent runtime evidence and
+provider attachment feasibility. If cancellation stops the worker without a
+verified provider terminal outcome, inspect the original provider transcript
+before resolving the delivery marked Recovery required. Automatic replay is
+disabled and later deliveries for that participant wait for resolution.

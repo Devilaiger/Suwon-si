@@ -129,8 +129,10 @@ pub struct GlobalChatApp {
     pub mcp_client_index: usize,
     pub mcp_client_menu_open: bool,
     pub mcp_skills_open: bool,
+    pub mcp_skill_flags: [bool; 4],
     pub mcp_setup_busy: bool,
     pub mcp_connections: std::collections::HashMap<String, serde_json::Value>,
+    pub(crate) external_execution: crate::components::external_execution::ExecutionPanel,
     pub ai_apikey_name: String,
     pub ai_apikey_key: String,
     pub ai_apikey_model: String,
@@ -888,6 +890,23 @@ impl GlobalChatApp {
                                 let db_opt = worker_db.clone();
                                 active_work.push(tokio::spawn(async move {
                                     let conv_key = crate::conversation_memory::WebConversationRecord::make_key(&room_id, &participant_id);
+                                    let turn = wm.conversation_turn(&conv_key).await;
+                                    let _turn = match turn.clone().try_lock_owned() {
+                                        Ok(guard) => guard,
+                                        Err(_) => {
+                                            let _ = ui_tx.send(BackendEvent::BrowserAgentStatus {
+                                                message_id: message_id.clone(),
+                                                provider: provider.clone(),
+                                                status: "Queued".into(),
+                                                footer: "Waiting for the current reply in this browser chat".into(),
+                                                attachment_deliveries: None,
+                                                context_refreshed: false,
+                                                thread_url: None,
+                                                epoch: None,
+                                            });
+                                            turn.lock_owned().await
+                                        }
+                                    };
                                     let mut diag = StructuredDiagnostics {
                                         correlation_id: correlation_id.clone(),
                                         provider_id: provider.clone(),
@@ -1265,7 +1284,20 @@ impl GlobalChatApp {
                                             let txt = res.data.as_ref().and_then(|d| d.get("text")).and_then(|v| v.as_str()).unwrap_or("").to_string();
                                             (cnt, txt)
                                         }
-                                        _ => (0, String::new()),
+                                        error => {
+                                            let reason = match error {
+                                                Ok(result) => result.error.unwrap_or_else(|| "Provider conversation could not be read".into()),
+                                                Err(error) => error,
+                                            };
+                                            let _ = ui_tx.send(BackendEvent::BrowserAgentDeliveryFailed {
+                                                message_id,
+                                                provider: provider.clone(),
+                                                error: format!("Could not check existing replies before sending: {reason}"),
+                                                is_auth_error: false,
+                                                attachment_deliveries: if deliveries.is_empty() { None } else { Some(deliveries) },
+                                            });
+                                            return;
+                                        }
                                     };
 
                                     // 6. Compose final prompt (append ONLY extracted fallback docs, never fake file placeholders!)
@@ -1389,40 +1421,49 @@ impl GlobalChatApp {
                                     let mut idle_done_polls = 0u8;
                                     let mut consecutive_read_errs = 0u8;
                                     let mut last_read_err: Option<String> = None;
-                                    for _tick in 0..450 {
+                                    let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(180);
+                                    while tokio::time::Instant::now() < deadline {
                                         tokio::time::sleep(tokio::time::Duration::from_millis(400)).await;
-                                        let res = match wm
-                                            .execute_conversation_action(
+                                        let read = tokio::time::timeout_at(deadline, wm.execute_conversation_action(
                                                 &active_session_id,
                                                 &conv_key,
                                                 None,
                                                 None,
                                                 crate::webview::BrowserAction::ReadResponse,
-                                            )
-                                            .await
-                                        {
-                                            Ok(r) if r.success => {
+                                            )).await;
+                                        let res = match read {
+                                            Ok(Ok(r)) if r.success => {
                                                 consecutive_read_errs = 0;
+                                                last_read_err = None;
                                                 r
                                             }
-                                            Ok(r) => {
+                                            Ok(Ok(r)) => {
+                                                let limit_reached = r.data.as_ref()
+                                                    .and_then(|data| data["error_code"].as_str())
+                                                    == Some("provider_usage_limit");
                                                 consecutive_read_errs = consecutive_read_errs.saturating_add(1);
+                                                idle_done_polls = 0;
                                                 last_read_err = r.error.or_else(|| Some("Provider DOM read failed".into()));
-                                                if consecutive_read_errs >= 15 {
+                                                if limit_reached || consecutive_read_errs >= 15 {
                                                     break;
                                                 }
                                                 continue;
                                             }
-                                            Err(e) => {
+                                            Ok(Err(e)) => {
                                                 consecutive_read_errs = consecutive_read_errs.saturating_add(1);
+                                                idle_done_polls = 0;
                                                 last_read_err = Some(e);
                                                 if consecutive_read_errs >= 15 {
                                                     break;
                                                 }
                                                 continue;
                                             }
+                                            Err(_) => break,
                                         };
-                                        let Some(data) = res.data else { continue };
+                                        let Some(data) = res.data else {
+                                            idle_done_polls = 0;
+                                            continue;
+                                        };
                                         let found = data.get("found").and_then(|v| v.as_bool()).unwrap_or(false);
                                         let count = data.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                                         let is_gen = data.get("is_generating").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1458,12 +1499,8 @@ impl GlobalChatApp {
                                             diag.provider_ack = "streaming".into();
                                             let is_growth = text != last_streamed || blocks != last_blocks;
                                             if is_growth {
-                                                if text.len() >= last_streamed.len() || blocks.len() >= last_blocks.len() {
-                                                    last_streamed = text.clone();
-                                                    if !blocks.is_empty() {
-                                                        last_blocks = blocks.clone();
-                                                    }
-                                                }
+                                                last_streamed = text;
+                                                last_blocks = blocks;
                                                 last_activity = activity.clone();
                                                 idle_done_polls = 0;
                                                 let _ = ui_tx.send(BackendEvent::BrowserAgentResponse {
@@ -1481,22 +1518,6 @@ impl GlobalChatApp {
                                             } else if !is_gen {
                                                 idle_done_polls += 1;
                                                 if idle_done_polls >= 4 {
-                                                    tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
-                                                    if let Ok(fin_res) = wm
-                                                        .execute_conversation_action(&active_session_id, &conv_key, None, None, crate::webview::BrowserAction::ReadResponse)
-                                                        .await
-                                                    {
-                                                        if let Some(fin_data) = fin_res.data {
-                                                            let fin_txt = fin_data.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                                                            let fin_blocks = parse_response_blocks(&fin_data);
-                                                            if fin_txt.len() >= last_streamed.len() && !fin_txt.is_empty() {
-                                                                last_streamed = fin_txt;
-                                                            }
-                                                            if !fin_blocks.is_empty() && fin_blocks.len() >= last_blocks.len() {
-                                                                last_blocks = fin_blocks;
-                                                            }
-                                                        }
-                                                    }
                                                     if let Ok(url_res) = wm
                                                         .execute_conversation_action(&active_session_id, &conv_key, None, None, crate::webview::BrowserAction::GetCurrentThreadUrl)
                                                         .await
@@ -1541,34 +1562,21 @@ impl GlobalChatApp {
                                             } else {
                                                 idle_done_polls = 0;
                                             }
+                                        } else {
+                                            idle_done_polls = 0;
                                         }
                                     }
 
-                                    if !last_streamed.is_empty() || !last_blocks.is_empty() {
-                                        diag.streaming_completed = true;
-                                        let _ = ui_tx.send(BackendEvent::BrowserAgentResponse {
-                                            message_id,
-                                            session_id: active_session_id,
-                                            provider,
-                                            text: last_streamed,
-                                            status_step: Some("Completed".into()),
-                                            is_final: true,
-                                            blocks: last_blocks,
-                                            thread_url: if web_rec.provider_thread_url.is_empty() { None } else { Some(web_rec.provider_thread_url) },
-                                            epoch: Some(web_rec.active_epoch),
-                                            context_refreshed,
-                                        });
-                                    } else {
-                                        let _ = ui_tx.send(BackendEvent::BrowserAgentDeliveryFailed {
-                                            message_id,
-                                            provider,
-                                            error: last_read_err.unwrap_or_else(|| {
-                                                "Prompt was submitted, but no response appeared from provider page within timeout.".into()
-                                            }),
-                                            is_auth_error: false,
-                                            attachment_deliveries: if deliveries.is_empty() { None } else { Some(deliveries) },
-                                        });
-                                    }
+                                    diag.log_stage(if last_read_err.is_some() { "response_read_failed" } else { "response_timeout" });
+                                    let _ = ui_tx.send(BackendEvent::BrowserAgentDeliveryFailed {
+                                        message_id,
+                                        provider,
+                                        error: last_read_err.unwrap_or_else(|| {
+                                            "Common timed out waiting for a finished reply. Inspect the browser chat before retrying.".into()
+                                        }),
+                                        is_auth_error: false,
+                                        attachment_deliveries: if deliveries.is_empty() { None } else { Some(deliveries) },
+                                    });
                                 }));
                             }
                             BackendCommand::TestLocalEndpoint {
@@ -2779,9 +2787,11 @@ impl GlobalChatApp {
             ai_provider_menu_open: false,
             mcp_client_index: 0,
             mcp_client_menu_open: false,
-            mcp_skills_open: false,
+            mcp_skills_open: true,
+            mcp_skill_flags: [true, true, true, false],
             mcp_setup_busy: false,
             mcp_connections: std::collections::HashMap::new(),
+            external_execution: Default::default(),
             ai_apikey_name: "".into(),
             ai_apikey_key: "".into(),
             ai_apikey_model: "claude-3-7-sonnet".into(),

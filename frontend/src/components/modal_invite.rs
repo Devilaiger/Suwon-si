@@ -3,6 +3,193 @@ use crate::state::GlobalChatApp;
 use crate::types::*;
 use crate::time::*;
 
+fn glass_segment_tab(
+    id: &'static str,
+    active: bool,
+    dark: bool,
+    icon_label: Option<(&'static str, u32)>,
+    text: &'static str,
+) -> Stateful<Div> {
+    let active_bg = if dark { 0x5b54e8 } else { 0x4f46e5 };
+    let active_bd = if dark { 0xa5b4fc73 } else { 0x4338ca80 };
+    let hover_bg = if dark { 0xffffff0f } else { 0xffffffa6 };
+    let idle_fg = if dark { 0xcbd5e1 } else { 0x475569 };
+
+    let mut d = div()
+        .id(id)
+        .flex_1()
+        .min_w(px(0.0))
+        .py_2()
+        .px_2()
+        .rounded_lg()
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .text_xs()
+        .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+        .whitespace_nowrap();
+
+    if active {
+        d = d
+            .bg(rgb(active_bg))
+            .border_1()
+            .border_color(rgba(active_bd))
+            .text_color(rgb(0xffffff));
+    } else {
+        d = d
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .hover(move |s| s.bg(rgba(hover_bg)).text_color(rgb(crate::theme::INK_PRIMARY())))
+            .text_color(rgb(idle_fg));
+    }
+    if let Some((glyph, glyph_fg)) = icon_label {
+        d = d.child(
+            div()
+                .text_xs()
+                .text_color(rgb(if active { 0xffffff } else { glyph_fg }))
+                .child(glyph),
+        );
+    }
+    d.child(text)
+}
+
+fn teammate_choice_card(
+    id: &'static str,
+    selected: bool,
+    dark: bool,
+    icon: &'static str,
+    title: &'static str,
+    subtitle: &'static str,
+) -> Stateful<Div> {
+    let card_bg = if selected {
+        if dark { 0x6366f124 } else { 0x6366f114 }
+    } else if dark {
+        0xffffff09
+    } else {
+        0xffffffa6
+    };
+    let card_bd = if selected {
+        if dark { 0x818cf8bf } else { 0x4f46e5a6 }
+    } else if dark {
+        0xffffff1c
+    } else {
+        0x0f172a1a
+    };
+    let hover_bg = if selected {
+        card_bg
+    } else if dark {
+        0xffffff11
+    } else {
+        0xffffffe0
+    };
+    let icon_bg = if selected {
+        if dark { 0x6366f140 } else { 0x6366f11f }
+    } else if dark {
+        0xffffff0f
+    } else {
+        0x0f172a0d
+    };
+    let icon_bd = if selected {
+        if dark { 0xa5b4fc66 } else { 0x6366f140 }
+    } else if dark {
+        0xffffff1c
+    } else {
+        0x0f172a14
+    };
+    let icon_fg = if selected {
+        if dark { 0xc7d2fe } else { 0x4f46e5 }
+    } else if dark {
+        0xcbd5e1
+    } else {
+        0x475569
+    };
+    let ind_bg = if selected {
+        if dark { 0x5b54e8ff } else { 0x4f46e5ff }
+    } else if dark {
+        0x00000000
+    } else {
+        0xffffff99
+    };
+    let ind_bd = if selected {
+        if dark { 0xa5b4fc80 } else { 0x4f46e5ff }
+    } else if dark {
+        0xffffff33
+    } else {
+        0xcbd5e1ff
+    };
+
+    div()
+        .id(id)
+        .flex_1()
+        .min_w(px(0.0))
+        .p_3()
+        .rounded(px(16.0))
+        .bg(rgba(card_bg))
+        .border_1()
+        .border_color(rgba(card_bd))
+        .hover(move |s| s.bg(rgba(hover_bg)))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap_2p5()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(36.0))
+                .flex_shrink_0()
+                .rounded_xl()
+                .bg(rgba(icon_bg))
+                .border_1()
+                .border_color(rgba(icon_bd))
+                .text_sm()
+                .text_color(rgb(icon_fg))
+                .child(icon),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(crate::theme::INK_PRIMARY()))
+                        .truncate()
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(rgb(crate::theme::INK_MUTED()))
+                        .truncate()
+                        .child(subtitle),
+                ),
+        )
+        .child(
+            div()
+                .size(px(20.0))
+                .flex_shrink_0()
+                .rounded_full()
+                .bg(rgba(ind_bg))
+                .border_1()
+                .border_color(rgba(ind_bd))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(0xffffff))
+                .when(selected, |d| d.child("✓")),
+        )
+}
+
 impl GlobalChatApp {
     pub fn render_invite_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let current_step = self.invite_step;
@@ -26,6 +213,28 @@ impl GlobalChatApp {
 
 
         if self.active_modal == ActiveModal::Invite {
+                    let dark = crate::theme::is_dark();
+                    let preferred_w = if current_step == InviteStep::AiTeammate
+                        && matches!(cur_ai_tab, AiSubTab::GodMode | AiSubTab::LocalEndpoint)
+                    {
+                        640.0
+                    } else {
+                        560.0
+                    };
+                    let shell_top = if dark { 0x1c1f2af4 } else { 0xfffffffa };
+                    let shell_bot = if dark { 0x12141cf8 } else { 0xf4f7fbf5 };
+                    let shell_bd = if dark { 0xffffff28 } else { 0x0f172a1c };
+                    let sheen_top = if dark { 0x818cf81c } else { 0x818cf822 };
+                    let sheen_bot = if dark { 0x00000000 } else { 0x38bdf800 };
+                    let pill_bg = if dark { 0xffffff12 } else { 0x0f172a0d };
+                    let pill_bd = if dark { 0xffffff1c } else { 0x0f172a14 };
+                    let dot_hex = if dark { 0x818cf8 } else { 0x6366f1 };
+                    let close_bg = if dark { 0xffffff10 } else { 0xffffffb8 };
+                    let close_hover = if dark { 0xffffff24 } else { 0xffffffff };
+                    let close_bd = if dark { 0xffffff1f } else { 0x0f172a17 };
+                    let seg_track_bg = if dark { 0x090b11b8 } else { 0x0f172a0d };
+                    let seg_track_bd = if dark { 0xffffff1a } else { 0x0f172a14 };
+
                     div()
                         .id("figma-invite-modal-backdrop")
                         .absolute()
@@ -33,7 +242,7 @@ impl GlobalChatApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(gpui::rgba(crate::theme::BG_BACKDROP))
+                        .bg(gpui::rgba(if dark { 0x06070cb8 } else { 0x0f172a52 }))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                             this.active_modal = ActiveModal::None;
                             this.active_input_field = ActiveInputField::ChatMessage;
@@ -46,30 +255,73 @@ impl GlobalChatApp {
                                 .id("figma-invite-card")
                                 .occlude()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .relative()
+                                .overflow_hidden()
                                 .flex()
                                 .flex_col()
-                                .w(px(crate::theme::modal_width(vp_w, 720.0)))
-                                .max_h(px(crate::theme::modal_max_height(vp_h, if cur_ai_tab == AiSubTab::ProviderAccount { 820.0 } else { 690.0 })))
+                                .w(px(crate::theme::modal_width(vp_w, preferred_w)))
+                                .max_h(px(crate::theme::modal_max_height(vp_h, 880.0)))
                                 .overflow_y_scroll()
                                 .p_6()
                                 .rounded_2xl()
-                                .bg(rgb(crate::theme::BG_ELEVATED()))
+                                .bg(gpui::linear_gradient(
+                                    180.0,
+                                    gpui::linear_color_stop(gpui::rgba(shell_top), 0.0),
+                                    gpui::linear_color_stop(gpui::rgba(shell_bot), 1.0),
+                                ))
                                 .border_1()
-                                .border_color(rgb(crate::theme::BORDER_SUBTLE()))
-                                .shadow_lg()
+                                .border_color(gpui::rgba(shell_bd))
+                                .shadow_xl()
                                 .gap_4()
-                                // Header: Breadcrumb + Close '✕'
+                                // Subtle frosted glass ambient sheen & top specular hairline
                                 .child(
                                     div()
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .h(px(140.0))
+                                        .bg(gpui::linear_gradient(
+                                            135.0,
+                                            gpui::linear_color_stop(gpui::rgba(sheen_top), 0.0),
+                                            gpui::linear_color_stop(gpui::rgba(sheen_bot), 1.0),
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .left_4()
+                                        .right_4()
+                                        .h(px(1.0))
+                                        .bg(gpui::rgba(if dark { 0xffffff38 } else { 0xffffffff })),
+                                )
+                                // Header: Glowing Breadcrumb Pill + Close '✕' Glass Circle
+                                .child(
+                                    div()
+                                        .relative()
                                         .flex()
                                         .items_center()
                                         .justify_between()
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .font_weight(gpui::FontWeight::BOLD)
-                                                .text_color(rgb(crate::theme::INK_MUTED()))
-                                                .child("PRODUCT LAUNCH / INVITE")
+                                                .flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .px_2p5()
+                                                .py(px(3.0))
+                                                .rounded_full()
+                                                .bg(gpui::rgba(pill_bg))
+                                                .border_1()
+                                                .border_color(gpui::rgba(pill_bd))
+                                                .child(div().size(px(6.0)).rounded_full().bg(rgb(dot_hex)))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(10.0))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .text_color(rgb(crate::theme::INK_SECONDARY()))
+                                                        .child("PRODUCT LAUNCH / INVITE"),
+                                                ),
                                         )
                                         .child(
                                             div()
@@ -77,9 +329,12 @@ impl GlobalChatApp {
                                                 .flex()
                                                 .items_center()
                                                 .justify_center()
-                                                .size(px(26.0))
+                                                .size(px(32.0))
                                                 .rounded_full()
-                                                .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                                .bg(gpui::rgba(close_bg))
+                                                .border_1()
+                                                .border_color(gpui::rgba(close_bd))
+                                                .hover(|s| s.bg(gpui::rgba(close_hover)).text_color(rgb(crate::theme::INK_PRIMARY())))
                                                 .cursor_pointer()
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::BOLD)
@@ -88,8 +343,8 @@ impl GlobalChatApp {
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.active_modal = ActiveModal::None;
                                                     cx.notify();
-                                                }))
-                                        )
+                                                })),
+                                        ),
                                 )
                                 // STEP 1: CHOOSE AI OR HUMAN (Top Frame of Figma Image 4)
                                 .when(current_step == InviteStep::ChooseType, |card| {
@@ -129,11 +384,11 @@ impl GlobalChatApp {
                                                         .justify_between()
                                                         .p_4()
                                                         .rounded_2xl()
-                                                        .bg(rgb(crate::theme::BG_ELEVATED()))
+                                                        .bg(gpui::rgba(if dark { 0xffffff09 } else { 0xffffffb8 }))
                                                         .border_1()
-                                                        .border_color(rgb(crate::theme::BORDER_DEFAULT()))
+                                                        .border_color(gpui::rgba(if dark { 0xffffff1c } else { 0x0f172a1a }))
                                                         .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(crate::theme::ACCENT_SOFT_BG())).border_color(rgb(crate::theme::STATUS_READY_BORDER())))
+                                                        .hover(|s| s.bg(gpui::rgba(if dark { 0x6366f124 } else { 0x6366f114 })).border_color(gpui::rgba(if dark { 0x818cf8bf } else { 0x4f46e5a6 })))
                                                         .child(
                                                             div()
                                                                 .flex()
@@ -167,11 +422,11 @@ impl GlobalChatApp {
                                                         .justify_between()
                                                         .p_4()
                                                         .rounded_2xl()
-                                                        .bg(rgb(crate::theme::BG_ELEVATED()))
+                                                        .bg(gpui::rgba(if dark { 0xffffff09 } else { 0xffffffb8 }))
                                                         .border_1()
-                                                        .border_color(rgb(crate::theme::BORDER_DEFAULT()))
+                                                        .border_color(gpui::rgba(if dark { 0xffffff1c } else { 0x0f172a1a }))
                                                         .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(crate::theme::BG_CARD_SUBTLE())).border_color(rgb(0x93c5fd)))
+                                                        .hover(|s| s.bg(gpui::rgba(if dark { 0xffffff14 } else { 0xfffffff0 })).border_color(gpui::rgba(if dark { 0x60a5fa88 } else { 0x3b82f688 })))
                                                         .child(
                                                             div()
                                                                 .flex()
@@ -213,14 +468,14 @@ impl GlobalChatApp {
                                                 .gap_1()
                                                 .child(
                                                     div()
-                                                        .text_xl()
+                                                        .text_size(px(22.0))
                                                         .font_weight(gpui::FontWeight::BOLD)
                                                         .text_color(rgb(crate::theme::INK_PRIMARY()))
                                                         .child("Invite a teammate")
                                                 )
                                                 .child(
                                                     div()
-                                                        .text_xs()
+                                                        .text_size(px(13.0))
                                                         .text_color(rgb(crate::theme::INK_MUTED()))
                                                         .child("Bring a new perspective into the conversation.")
                                                 )
@@ -231,164 +486,82 @@ impl GlobalChatApp {
                                                 .flex()
                                                 .flex_row()
                                                 .gap_3()
-                                                // AI teammate (Active)
+                                                .child(teammate_choice_card(
+                                                    "tab-card-ai-active",
+                                                    true,
+                                                    dark,
+                                                    "✦",
+                                                    "AI teammate",
+                                                    "Connect an AI to your room",
+                                                ))
                                                 .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .p_3()
-                                                        .rounded_xl()
-                                                        .bg(rgb(crate::theme::ACCENT_SOFT_BG()))
-                                                        .border_2()
-                                                        .border_color(rgb(crate::theme::ACCENT_PRIMARY()))
-                                                        .child(
-                                                            div()
-                                                                .flex()
-                                                                .items_center()
-                                                                .gap_2p5()
-                                                                .child(div().text_sm().text_color(rgb(crate::theme::ACCENT_INK())).child("✦"))
-                                                                .child(
-                                                                    div()
-                                                                        .flex()
-                                                                        .flex_col()
-                                                                        .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("AI teammate"))
-                                                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Connect an AI to your room"))
-                                                                )
-                                                        )
-                                                        .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::ACCENT_PRIMARY())).child("✓"))
-                                                )
-                                                // Human (Inactive)
-                                                .child(
-                                                    div()
-                                                        .id("tab-card-human-toggle")
-                                                        .flex_1()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .p_3()
-                                                        .rounded_xl()
-                                                        .bg(rgb(crate::theme::BG_ELEVATED()))
-                                                        .border_1()
-                                                        .border_color(rgb(crate::theme::BORDER_SUBTLE()))
-                                                        .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(crate::theme::BG_CARD_SUBTLE())))
-                                                        .child(
-                                                            div()
-                                                                .flex()
-                                                                .items_center()
-                                                                .gap_2p5()
-                                                                .child(div().text_sm().text_color(rgb(crate::theme::INK_MUTED())).child("👤"))
-                                                                .child(
-                                                                    div()
-                                                                        .flex()
-                                                                        .flex_col()
-                                                                        .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Human"))
-                                                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Invite people to collaborate"))
-                                                                )
-                                                        )
-                                                        .child(div().text_sm().text_color(rgb(crate::theme::BORDER_DEFAULT())).child("○"))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.invite_step = InviteStep::HumanTeammate;
-                                                            this.human_subtab = HumanSubTab::Email;
-                                                            cx.notify();
-                                                        }))
-                                                )
+                                                    teammate_choice_card(
+                                                        "tab-card-human-toggle",
+                                                        false,
+                                                        dark,
+                                                        "👤",
+                                                        "Human",
+                                                        "Invite people to collaborate",
+                                                    )
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.invite_step = InviteStep::HumanTeammate;
+                                                        this.human_subtab = HumanSubTab::Email;
+                                                        cx.notify();
+                                                    })),
+                                                ),
                                         )
-                                        // HOW WOULD YOU LIKE TO CONNECT?
+                                        // HOW WOULD YOU LIKE TO CONNECT? Segmented Glass Track
                                         .child(
                                             div()
                                                 .flex()
                                                 .flex_col()
                                                 .gap_2()
-                                                .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_MUTED())).child("HOW WOULD YOU LIKE TO CONNECT?"))
+                                                .child(div().text_size(px(10.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_MUTED())).child("HOW WOULD YOU LIKE TO CONNECT?"))
                                                 .child(
                                                     div()
+                                                        .rounded_xl()
+                                                        .p_1()
+                                                        .bg(gpui::rgba(seg_track_bg))
+                                                        .border_1()
+                                                        .border_color(gpui::rgba(seg_track_bd))
                                                         .flex()
                                                         .flex_row()
-                                                        .gap_2()
-                                                        // 1. Provider account button
+                                                        .gap_1()
                                                         .child(
-                                                            div()
-                                                                .id("subtab-ai-provider")
-                                                                .flex_1()
-                                                                .py_2()
-                                                                .rounded_lg()
-                                                                .cursor_pointer()
-                                                                .bg(if cur_ai_tab == AiSubTab::ProviderAccount { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
-                                                                .text_xs()
-                                                                .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(if cur_ai_tab == AiSubTab::ProviderAccount { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) })
-                                                                .flex()
-                                                                .justify_center()
-                                                                .child("MCP")
+                                                            glass_segment_tab("subtab-ai-provider", cur_ai_tab == AiSubTab::ProviderAccount, dark, None, "MCP")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.ai_subtab = AiSubTab::ProviderAccount;
                                                                     cx.notify();
-                                                                }))
+                                                                })),
                                                         )
-                                                        // 2. API key button
                                                         .child(
-                                                            div()
-                                                                .id("subtab-ai-apikey")
-                                                                .flex_1()
-                                                                .py_2()
-                                                                .rounded_lg()
-                                                                .cursor_pointer()
-                                                                .bg(if cur_ai_tab == AiSubTab::ApiKey { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
-                                                                .text_xs()
-                                                                .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(if cur_ai_tab == AiSubTab::ApiKey { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) })
-                                                                .flex()
-                                                                .justify_center()
-                                                                .child("API key")
+                                                            glass_segment_tab("subtab-ai-apikey", cur_ai_tab == AiSubTab::ApiKey, dark, None, "API key")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.ai_subtab = AiSubTab::ApiKey;
                                                                     cx.notify();
-                                                                }))
+                                                                })),
                                                         )
-                                                        // 3. Local endpoint button
                                                         .child(
-                                                            div()
-                                                                .id("subtab-ai-local")
-                                                                .flex_1()
-                                                                .py_2()
-                                                                .rounded_lg()
-                                                                .cursor_pointer()
-                                                                .bg(if cur_ai_tab == AiSubTab::LocalEndpoint { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
-                                                                .text_xs()
-                                                                .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(if cur_ai_tab == AiSubTab::LocalEndpoint { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) })
-                                                                .flex()
-                                                                .justify_center()
-                                                                .child("Local endpoint")
+                                                            glass_segment_tab("subtab-ai-local", cur_ai_tab == AiSubTab::LocalEndpoint, dark, None, "Local endpoint")
                                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                                     this.ai_subtab = AiSubTab::LocalEndpoint;
                                                                     cx.notify();
-                                                                }))
+                                                                })),
                                                         )
-                                                        // 4. Web Models Hub button
                                                         .child(
-                                                            div()
-                                                                .id("subtab-ai-godmode")
-                                                                .flex_1()
-                                                                .py_2()
-                                                                .rounded_lg()
-                                                                .cursor_pointer()
-                                                                .bg(if cur_ai_tab == AiSubTab::GodMode { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) })
-                                                                .text_xs()
-                                                                .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(if cur_ai_tab == AiSubTab::GodMode { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) })
-                                                                .flex()
-                                                                .justify_center()
-                                                                .child("🌐 Web Models")
-                                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                                    this.ai_subtab = AiSubTab::GodMode;
-                                                                    cx.notify();
-                                                                }))
-                                                        )
-                                                )
+                                                            glass_segment_tab(
+                                                                "subtab-ai-godmode",
+                                                                cur_ai_tab == AiSubTab::GodMode,
+                                                                dark,
+                                                                Some(("🌐", if dark { 0x7dd3fc } else { 0x0284c7 })),
+                                                                "Web Models",
+                                                            )
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.ai_subtab = AiSubTab::GodMode;
+                                                                cx.notify();
+                                                            })),
+                                                        ),
+                                                ),
                                         )
                                         // TAB 1: Connect with a provider (Bottom-Left of Figma Image 4)
                                         .when(cur_ai_tab == AiSubTab::ProviderAccount, |body| body.child(self.render_mcp_setup(cx)))
@@ -1964,14 +2137,14 @@ impl GlobalChatApp {
                                                 .gap_1()
                                                 .child(
                                                     div()
-                                                        .text_xl()
+                                                        .text_size(px(22.0))
                                                         .font_weight(gpui::FontWeight::BOLD)
                                                         .text_color(rgb(crate::theme::INK_PRIMARY()))
                                                         .child("Invite a teammate")
                                                 )
                                                 .child(
                                                     div()
-                                                        .text_xs()
+                                                        .text_size(px(13.0))
                                                         .text_color(rgb(crate::theme::INK_MUTED()))
                                                         .child("Bring a new perspective into the conversation.")
                                                 )
@@ -1982,87 +2155,60 @@ impl GlobalChatApp {
                                                 .flex()
                                                 .flex_row()
                                                 .gap_3()
-                                                // AI teammate (Inactive)
                                                 .child(
-                                                    div()
-                                                        .id("tab-card-ai-toggle")
-                                                        .flex_1()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .p_3()
-                                                        .rounded_xl()
-                                                        .bg(rgb(crate::theme::BG_ELEVATED()))
-                                                        .border_1()
-                                                        .border_color(rgb(crate::theme::BORDER_SUBTLE()))
-                                                        .cursor_pointer()
-                                                        .hover(|s| s.bg(rgb(crate::theme::BG_CARD_SUBTLE())))
-                                                        .child(
-                                                            div()
-                                                                .flex()
-                                                                .items_center()
-                                                                .gap_2p5()
-                                                                .child(div().text_sm().text_color(rgb(crate::theme::INK_MUTED())).child("✦"))
-                                                                .child(
-                                                                    div()
-                                                                        .flex()
-                                                                        .flex_col()
-                                                                        .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("AI teammate"))
-                                                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Connect an AI to your room"))
-                                                                )
-                                                        )
-                                                        .child(div().text_sm().text_color(rgb(crate::theme::BORDER_DEFAULT())).child("○"))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.invite_step = InviteStep::AiTeammate;
-                                                            this.ai_subtab = AiSubTab::ProviderAccount;
-                                                            cx.notify();
-                                                        }))
+                                                    teammate_choice_card(
+                                                        "tab-card-ai-toggle",
+                                                        false,
+                                                        dark,
+                                                        "✦",
+                                                        "AI teammate",
+                                                        "Connect an AI to your room",
+                                                    )
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.invite_step = InviteStep::AiTeammate;
+                                                        this.ai_subtab = AiSubTab::ProviderAccount;
+                                                        cx.notify();
+                                                    })),
                                                 )
-                                                // Human (Active ✓)
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_between()
-                                                        .p_3()
-                                                        .rounded_xl()
-                                                        .bg(rgb(crate::theme::ACCENT_SOFT_BG()))
-                                                        .border_2()
-                                                        .border_color(rgb(crate::theme::ACCENT_PRIMARY()))
-                                                        .child(
-                                                            div()
-                                                                .flex()
-                                                                .items_center()
-                                                                .gap_2p5()
-                                                                .child(div().text_sm().text_color(rgb(crate::theme::ACCENT_INK())).child("👤"))
-                                                                .child(
-                                                                    div()
-                                                                        .flex()
-                                                                        .flex_col()
-                                                                        .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Human"))
-                                                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Invite people to collaborate"))
-                                                                )
-                                                        )
-                                                        .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::ACCENT_PRIMARY())).child("✓"))
-                                                )
+                                                .child(teammate_choice_card(
+                                                    "tab-card-human-active",
+                                                    true,
+                                                    dark,
+                                                    "👤",
+                                                    "Human",
+                                                    "Invite people to collaborate",
+                                                )),
                                         )
-                                        // HOW WOULD YOU LIKE TO INVITE?
+                                        // HOW WOULD YOU LIKE TO INVITE? Segmented Glass Track
                                         .child(
                                             div()
                                                 .flex()
                                                 .flex_col()
                                                 .gap_2()
-                                                .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_MUTED())).child("HOW WOULD YOU LIKE TO INVITE?"))
+                                                .child(div().text_size(px(10.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_MUTED())).child("HOW WOULD YOU LIKE TO INVITE?"))
                                                 .child(
                                                     div()
+                                                        .rounded_xl()
+                                                        .p_1()
+                                                        .bg(gpui::rgba(seg_track_bg))
+                                                        .border_1()
+                                                        .border_color(gpui::rgba(seg_track_bd))
                                                         .flex()
                                                         .flex_row()
-                                                        .gap_2()
-                                                        .child(div().id("subtab-email").flex_1().py_2().rounded_lg().cursor_pointer().bg(if cur_human_tab == HumanSubTab::Email { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) }).text_xs().font_weight(gpui::FontWeight::BOLD).text_color(if cur_human_tab == HumanSubTab::Email { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) }).flex().justify_center().child("Email").on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::Email; cx.notify(); })))
-                                                        .child(div().id("subtab-link").flex_1().py_2().rounded_lg().cursor_pointer().bg(if cur_human_tab == HumanSubTab::InviteLink { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) }).text_xs().font_weight(gpui::FontWeight::BOLD).text_color(if cur_human_tab == HumanSubTab::InviteLink { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) }).flex().justify_center().child("Invite link").on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::InviteLink; cx.notify(); })))
-                                                        .child(div().id("subtab-ws").flex_1().py_2().rounded_lg().cursor_pointer().bg(if cur_human_tab == HumanSubTab::Workspace { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_SUBTLE()) }).text_xs().font_weight(gpui::FontWeight::BOLD).text_color(if cur_human_tab == HumanSubTab::Workspace { rgb(0xffffff) } else { rgb(crate::theme::INK_SECONDARY()) }).flex().justify_center().child("Workspace").on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::Workspace; cx.notify(); })))
-                                                )
+                                                        .gap_1()
+                                                        .child(
+                                                            glass_segment_tab("subtab-email", cur_human_tab == HumanSubTab::Email, dark, None, "Email")
+                                                                .on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::Email; cx.notify(); })),
+                                                        )
+                                                        .child(
+                                                            glass_segment_tab("subtab-link", cur_human_tab == HumanSubTab::InviteLink, dark, None, "Invite link")
+                                                                .on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::InviteLink; cx.notify(); })),
+                                                        )
+                                                        .child(
+                                                            glass_segment_tab("subtab-ws", cur_human_tab == HumanSubTab::Workspace, dark, None, "Workspace")
+                                                                .on_click(cx.listener(|this, _, _, cx| { this.human_subtab = HumanSubTab::Workspace; cx.notify(); })),
+                                                        ),
+                                                ),
                                         )
                                         // Email tab (User Image 2)
                                         .when(cur_human_tab == HumanSubTab::Email, |body| {

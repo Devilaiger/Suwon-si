@@ -255,3 +255,191 @@ Windows verification on 2026-12-08 (multi-theme visibility pass):
   matching `deps/global_chat_frontend.exe`), with isolated 1500ms smoke launch alive.
 - Live interactive theme check remains pending closing running PID `41920` and running
   `./run_global_chat.bat` (`cargo clippy` not installed on toolchain).
+
+## 2026-12-10 Stitch Glass UI Replication — Invite Teammate Modal (`modal_invite.rs`, `mcp_setup.rs`, `state.rs`)
+
+Pulled Stitch project `9693961473396117962` (`Invite Teammate — Glass UI` `node_9122156417394052379` and `Invite Teammate — Light Glass UI` `node_6370792855701646903`) and replicated Light & Dark glass styling onto the native GPUI Invite modal:
+- `modal_invite.rs`: Frosted `figma-invite-card` surface with `linear_gradient`, top ambient sheen and specular hairline, glowing `PRODUCT LAUNCH / INVITE` pill breadcrumb, frosted circular `✕` close button, extracted `teammate_choice_card` (`AI teammate` / `Human` with 36px icon container + 20px ✓/○ badge), and unified segmented pill tracks (`glass_segment_tab`) across AI (`MCP`, `API key`, `Local endpoint`, `🌐 Web Models`) and Human (`Email`, `Invite link`, `Workspace`) tabs.
+- `mcp_setup.rs` & `state.rs`: Added `stdio · local` badge, frosted dropdown (`mcp-client-selector` + `mcp-client-options`), split destination path + `TOML`/`JSON` badge (`config_format_label`), syntax-highlighted `StyledText` code well (`highlight_mcp_config_spans`) with top-right `mcp-inline-copy`, primary/frosted CTA buttons, collapsible `Agent skills · Chat room access` section open by default (`mcp_skills_open: true`) with live `{} of 4 enabled` pill and 2x2 interactive switch cards (`mcp_skill_flags: [bool; 4]`), `mcp-copy-skill`, and footer monospace pill `py -3.10 backend/run_mcp_server.py`.
+
+Windows verification on 2026-12-10 (Stitch Glass Invite pass):
+- `cargo test --no-fail-fast`: All 10 test targets passed (lib: 8 passed, bin: 8 passed, `architecture_upgrade_tests`: 8 passed / 1 ignored, `composer_reactions_schedule_tests`: 7 passed, `gpui_lifecycle_tests`: 2 passed with Light & Dark `ActiveModal::Invite` draws, `persistence_and_rendering_tests`: 8 passed / 1 ignored, `repair_verification_tests`: 6 passed, `security_regression_tests`: 3 passed, `ui_elevation_tests`: 14 passed with `stitch_glass_invite_and_mcp_setup_contracts`, `webview_server_tests`: 28 passed / 2 ignored; 0 failed).
+- `cargo build --release --bin global-chat-frontend`: Built `frontend/target/release/global-chat-frontend.exe` (`30,621,184` bytes, SHA-256 `7E4CE591489C279A70D44CF8BE56C65D0CA1B967265DF1355834D11E76D5911B`) and verified 1500ms isolated smoke launch (`SMOKE_PID=51904`).
+- Live desktop screenshot comparison inside `./run_global_chat.bat` remains pending user launch (`cargo clippy` unavailable on toolchain).
+
+## 2026-12-10 Managed external execution
+
+The MCP tab shows an Automatic execution panel for managed Codex CLI and
+Antigravity CLI. Choose the workspace and provider executable, then copy the
+launch command and private bridge token separately. Runtime status, queue
+count, managed session, bounded reply preview, errors, and per-turn
+cancellation are shown when available. Attached execution is labeled
+unavailable. The provider roster and final room replies use existing surfaces.
+
+The native lifecycle fixture drew both provider panels across Light and Dark
+states. Rust quote handling and secret-free launch command tests passed.
+The normal Windows launcher opened a synthetic room and the native pickers
+enrolled a managed Codex bridge. Screenshot `common-managed-codex-setup.jpg`
+in the chat output shows the resulting offline bridge with its token hidden.
+The composer tray uses the room's agent count when external participants
+are present. The Automatic execution panel shows managed runtime availability.
+See [execution verification](external_agent_execution.md).
+
+### Milestone 2 enrollment labels
+
+The existing MCP tab names its setup **Passive MCP connection**. Within
+**Automatic execution**, the managed launch row shows the provider and the
+**Attach existing agent** row shows unavailable. **Bridge listening** reflects
+a bridge heartbeat. MCP configuration readiness and bridge token issuance refer
+to setup steps. A cancelled local process with an unknown provider outcome
+uses the existing **Recovery required** status and the close-delivery action.
+The mode labels and status layout use the existing native components.
+No new visual capture was made for this label update. The milestone 1 screenshot
+above remains the safe reference for the setup layout. [Verification](external_agent_execution_milestone_2.md)
+
+### Start versus continue an external chat
+
+Automatic execution now labels the managed option **Start a new managed chat**.
+A previously mapped managed chat shows **Manage the existing Common chat**.
+Continuing an existing desktop or IDE chat has its own visible unavailable
+option. It must stay unavailable until Common can safely target that provider
+chat and verify the turn. The existing workspace and executable pickers still
+set up the managed bridge. [Open-chat test results](external_agent_execution_milestone_2.md#follow-up-on-the-actual-open-desktop-chats)
+
+### One-click local MCP setup (2026-12-11)
+
+On Windows, open **Invite → AI teammate → MCP** and select **Codex**,
+**Antigravity** or **Claude Code**. The **Connect** button installs the server
+for the current room. **Manual setup** opens the private configuration and
+copy controls. After installation, the panel shows the server name and
+the result of Common’s room-access check, with instructions to refresh
+Antigravity’s MCP servers or restart Codex or Claude Code. Use **Check
+connection** to recheck room access, or **Retry connection** after a failed
+check. For Codex, the panel explains the local server’s **Auth unsupported**
+label. Automatic execution has its own controls.
+
+The native lifecycle suite draws the setup view. The server setup and room
+access checks were exercised with disposable profiles. Screenshot evidence
+of the updated panel has yet to be captured.
+
+### Automatic replies to tags (2026-12-12)
+
+The agent selector now leads with **Automatic replies to tags** for local
+Codex and Antigravity. The new **Connect for automatic replies** action starts
+the Common-managed worker. A live bridge shows the handle to tag. The **MCP
+room access** area still sets up the provider's tools. The native setup
+fixtures render both provider panels. No updated screenshot was captured.
+[Root cause and real provider receipts](automatic_agent_replies.md)
+
+### Reconnect an existing room teammate (2026-12-12)
+
+**MCP room access** lists matching existing teammates with an individual
+**Reconnect** action. After verifying room access, it shows the selected
+handle, MCP server name and **Copy prompt for existing chat**. The prompt
+is ordinary text for the original provider chat. The native suite
+rendered the panel, and disposable Windows MCP fixtures confirmed that two
+existing teammates kept their old pending tags and reply attribution.
+No new screenshot of this revision was captured.
+
+### Automatic replies for an existing teammate (2026-12-12)
+
+The composer shows **Set up replies** when selected recipients include
+Codex or Antigravity. The **Automatic replies to tags** panel offers
+**Enable automatic replies** for a named existing teammate and explains
+that a new CLI chat will process new tags. Older tags have a count and an
+independent **Run older queued tags** action in the teammate row.
+**Reconnect MCP** is the room-access action for a user-started turn.
+No new screenshot was captured. [Verification](automatic_agent_replies.md#older-tags-require-a-separate-action)
+
+### Web-agent reply status (2026-12-12)
+
+A web turn waiting for the same browser chat displays **Queued**. Common
+shows a delivery error when the browser never provides a finished answer.
+Grok's progress label no longer occupies the final reply body. **Inspect**
+opens the provider browser so the operator can check the thread. No new
+live room screenshot was captured.
+
+### Grok usage limits (2026-12-12)
+
+When the Grok browser tab displays its usage-limit notice, the reply card
+reports the provider limit and clears the working state. The existing
+browser connection remains available for inspection. A live tab check
+confirmed the provider notice and the new extractor result. No account
+details or authenticated browser screenshots were saved.
+
+### VS Code / Copilot reconnect (2026-12-12)
+
+In **Invite → AI teammate → MCP**, select **VS Code / Copilot** and
+**Reconnect MCP** next to the existing teammate. Common verifies room access
+using the MCP server it installs for the Common folder. For an existing chat,
+open or reload the folder in VS Code, start the server if prompted, select
+**Agent** mode and use **Copy prompt for existing chat**. The automatic
+execution panel reports that a managed or attached Copilot chat is unavailable.
+No new screenshot was captured.
+
+### Claude Code FCC and managed direct messages (2026-12-12)
+
+Select **Invite → AI teammate → MCP → Claude Code → Connect a new automatic
+teammate**. The panel shows the requirement for the installed FCC launcher
+and a running proxy. A new message in the named managed teammate's
+direct conversation starts a separate private managed chat. Plain
+messages in that conversation go to the named teammate. Earlier
+deliveries remain queued and can be released explicitly with **Run older
+queued tags** once the worker is configured. No new screenshot was captured.
+
+### Automatic Copilot replies (2026-12-12)
+
+Open **Invite → AI teammate → MCP → VS Code / Copilot**. **Sign in to
+Copilot CLI** opens the official GitHub sign-in. After sign-in, choose
+**Enable automatic replies** beside the existing teammate or connect a
+new one. The managed Copilot chat preserves the selected room identity
+and can be resumed by Common. **Run older queued tags** is available
+separately. The editor MCP setup can still read room messages on a
+user-started turn. No new screenshot was captured.
+
+### PLANNED — DeepSeek Harness (2026-12-12, not implemented)
+
+Nothing in this section has been built or captured. It records the presentation
+work the fully integrated DeepSeek Harness plan expects, so the backlog is not
+lost. Plan: [the DeepSeek Harness integration plan](external_agent_execution_deepseek_harness.md).
+
+- **Invite → AI teammate → MCP**: a **DeepSeek Harness** client card beside
+  Codex, Antigravity and Claude Code, its reload instruction (the harness
+  `acp` profile disables hot reload, so a restart is required), and a
+  connected check that reports the harness's own room-access result.
+- **Automatic execution**: a **DeepSeek Harness** provider entry beside Codex
+  CLI and Antigravity CLI, its own workspace and executable pickers, and a
+  **tool profile** choice between *Full workspace* and the stricter *Managed*
+  profile.
+- **Room timeline**: the existing native approval card serves harness-origin
+  tool calls unchanged, because the card is driven by the shared
+  `tool_call_updated` event. The only planned change is the card's caller
+  line, which currently prints a raw participant id and should resolve the
+  participant's handle instead.
+- **Room inspector**: the harness's provider and model entries alongside the
+  existing model rows.
+
+### PLANNED — Common Chat merged with DeepSeek Harness (2026-12-12, not implemented)
+
+Nothing in this section has been built or captured. It records the presentation
+work the merge program expects. Plan:
+[the merge plan](harness_merge_deepseek.md); the provider track that forms its
+Phase 0 is [the integration plan](external_agent_execution_deepseek_harness.md).
+
+- **Skill catalogue**: a new surface listing the skills a runtime agent may
+  load, so the operator can see that the Common room contract is available to
+  harness agents (and to every delegated child) without Common injecting an
+  instruction into each prompt.
+- **Question card**: a new native card for the harness's native user-question
+  flow, answering it in place the way the approval card answers a tool call.
+- **Run cards**: a delegated subagent appears as a run card attributed to the
+  calling participant, never as a new author, so provenance stays intact.
+- **Plan, goal and schedule surfaces**: the harness's native plan, goal and
+  schedule state rendered alongside Common's existing scheduled-message and
+  activity surfaces.
+- **Agent teams as rooms**: a room whose participants are a team's members,
+  with the shared task board in the inspector's Activity tab.
+- **Approval card**: reused unchanged for harness-origin tool calls, because it
+  is driven by the shared tool-call update event. The planned change is the
+  caller line, which currently prints a raw participant id instead of the
+  participant's handle.

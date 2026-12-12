@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio::sync::{broadcast, mpsc, RwLock};
 
 use crate::types::{
@@ -66,6 +66,7 @@ pub struct WebViewManager {
     transient_inspect: Arc<RwLock<HashSet<ProviderType>>>,
     active_attempts: Arc<RwLock<HashMap<ProviderType, String>>>,
     profile_locks: Arc<RwLock<HashMap<ProviderType, Arc<tokio::sync::Mutex<()>>>>>,
+    conversation_turns: tokio::sync::Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     event_tx: broadcast::Sender<BrowserEvent>,
 }
 
@@ -164,8 +165,20 @@ impl WebViewManager {
             transient_inspect: Arc::new(RwLock::new(HashSet::new())),
             active_attempts: Arc::new(RwLock::new(HashMap::new())),
             profile_locks: Arc::new(RwLock::new(HashMap::new())),
+            conversation_turns: tokio::sync::Mutex::new(HashMap::new()),
             event_tx,
         })
+    }
+
+    pub async fn conversation_turn(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut turns = self.conversation_turns.lock().await;
+        if let Some(turn) = turns.get(key).and_then(Weak::upgrade) {
+            return turn;
+        }
+        turns.retain(|_, turn| turn.strong_count() > 0);
+        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        turns.insert(key.to_owned(), Arc::downgrade(&turn));
+        turn
     }
 
     async fn profile_lock(&self, provider: ProviderType) -> Arc<tokio::sync::Mutex<()>> {

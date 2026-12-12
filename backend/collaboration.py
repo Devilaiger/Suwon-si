@@ -80,6 +80,31 @@ async def member(conn, room, pid, write=False, admin=False):
     return row
 
 
+async def passive_teammate(conn, room, pid):
+    await member(conn, room, pid, write=True)
+    identity = await one(conn, '''SELECT p.id AS participant_id,p.handle,p.display_name
+        FROM participants p JOIN room_participants rp ON rp.participant_id=p.id
+        WHERE p.id=? AND rp.room_id=? AND p.principal_type='EXTERNAL_AGENT' AND p.provider_kind='MCP'
+          AND rp.room_role='MEMBER' AND rp.can_invoke_tools=0
+          AND NOT EXISTS(SELECT 1 FROM room_participants other WHERE other.participant_id=p.id AND other.room_id!=rp.room_id)
+          AND NOT EXISTS(SELECT 1 FROM agent_conversations c WHERE c.participant_id=p.id)''', (pid, room))
+    if identity is None:
+        raise ValueError('Choose an existing MCP room teammate without a managed or attached bridge.')
+    return identity
+
+
+async def claim_delivery(conn, pid, mid, lease):
+    stamp = now_ms()
+    cur = await conn.execute('''UPDATE collaboration_deliveries SET state='claimed',lease_until_ms=?,lease_token=?
+      WHERE message_id=? AND recipient_id=? AND (state='pending' OR (state='claimed' AND lease_until_ms<?))
+      AND NOT EXISTS (SELECT 1 FROM agent_executions e WHERE e.message_id=collaboration_deliveries.message_id
+        AND e.participant_id=collaboration_deliveries.recipient_id
+        AND e.state NOT IN ('claimed','failed','cancelled','completed'))''',
+      (stamp + 120000, digest(lease), mid, pid, stamp))
+    if cur.rowcount != 1:
+        raise ValueError('Delivery unavailable')
+
+
 def _public_message(row):
     meta = json.loads(row.get('metadata_json') or '{}')
     return {
@@ -101,7 +126,10 @@ def _public_message(row):
 
 class Collaboration:
     def __init__(self, db, publish=None):
+        from agent_gateway import AgentGateway
         self.db, self.publish = db, publish
+        self.gateway = AgentGateway(self)
+        self.on_direct_message = None
         self._last_seen = {}
         self._active_waiters = {}
 
@@ -119,26 +147,39 @@ class Collaboration:
         return ('recently_seen' if seen else 'not_observed'), seen
 
     async def start(self):
-        schema = await asyncio.to_thread(Path(__file__).with_name('collaboration_schema.sql').read_text)
+        await self._migrate(1001, 'collaboration_v1', 'collaboration_schema.sql')
+        await self._migrate(1002, 'agent_bridge_v1', 'agent_bridge_schema.sql')
+        await self._migrate(1003, 'local_agent_launch_v1', 'local_agent_launch_schema.sql')
+        await self._migrate(1004, 'local_agent_queue_boundary_v1', 'local_agent_queue_boundary.sql')
+        await self.db.execute_write(REPAIR_LAUNCH_ROOM_OWNER)
+
+    async def _migrate(self, version, name, filename):
+        schema = await asyncio.to_thread(Path(__file__).with_name(filename).read_text)
         checksum = hashlib.sha256(schema.encode()).hexdigest()
-        existing = await self.db.fetch_one('SELECT checksum_sha256 FROM schema_migrations WHERE name=?', ('collaboration_v1',))
+        existing = await self.db.fetch_one('SELECT checksum_sha256 FROM schema_migrations WHERE name=?', (name,))
         if existing:
             if existing['checksum_sha256'] != checksum:
                 raise RuntimeError('Collaboration migration checksum mismatch')
         else:
             # Online backup before the additive migration, on a dedicated connection.
             import aiosqlite
-            backup = str(Path(self.db.db_path).with_name('chat-before-collaboration-' + uuid.uuid4().hex + '.db'))
+            label = {1001: 'collaboration', 1002: 'agent-bridge', 1003: 'local-agent-launch',
+                     1004: 'local-agent-queue-boundary'}[version]
+            backup = str(Path(self.db.db_path).with_name('chat-before-' + label + '-' + uuid.uuid4().hex + '.db'))
             async with aiosqlite.connect(self.db.db_path) as connection:
                 await connection.execute('VACUUM INTO ?', (backup,))
             async def migrate(conn):
+                applied = await one(conn, 'SELECT checksum_sha256 FROM schema_migrations WHERE name=?', (name,))
+                if applied:
+                    if applied['checksum_sha256'] != checksum:
+                        raise RuntimeError('Collaboration migration checksum mismatch')
+                    return
                 for statement in schema.split(';'):
                     if statement.strip():
                         await conn.execute(statement)
                 await conn.execute('INSERT INTO schema_migrations VALUES(?,?,?,?)',
-                                   (1001, 'collaboration_v1', checksum, now_ms()))
+                                   (version, name, checksum, now_ms()))
             await self.db.execute_write(migrate)
-        await self.db.execute_write(REPAIR_LAUNCH_ROOM_OWNER)
 
     async def authenticate(self, token):
         if not isinstance(token, str) or not 43 <= len(token) <= 256:
@@ -289,7 +330,7 @@ class Collaboration:
             'latest_room_seq': latest,
         }
 
-    async def send(self, pid, room, text, recipients, nonce, parent=None):
+    async def send(self, pid, room, text, recipients, nonce, parent=None, *, finalize=None):
         self.observe(pid)
         if not isinstance(text, str) or not text.strip() or len(text.encode('utf-8')) > 65536:
             raise ValueError('Message must contain 1–65536 bytes')
@@ -306,6 +347,8 @@ class Collaboration:
                 if old_msg and (old_msg['content_text'] != text or (old_msg['parent_message_id'] or None) != parent):
                     raise ValueError('Nonce already used for a different message')
                 meta = json.loads((old_msg or {}).get('metadata_json') or '{}')
+                if finalize:
+                    await finalize(conn, old['message_id'])
                 return {
                     'message_id': old['message_id'],
                     'room_seq': (old_msg or {}).get('room_seq', 0),
@@ -316,6 +359,12 @@ class Collaboration:
             prior = await one(conn, 'SELECT * FROM messages WHERE id=? AND room_id=?', (parent, room)) if parent else None
             if parent and not prior:
                 raise ValueError('Reply must reference this room')
+            if prior and not finalize and sender['principal_type'] == 'EXTERNAL_AGENT' and await one(conn, '''
+                SELECT 1 FROM local_agent_launches l JOIN collaboration_deliveries d ON d.recipient_id=l.participant_id
+                WHERE l.room_id=? AND l.participant_id=? AND d.message_id=? AND d.state!='cancelled'
+                  AND ?>l.start_after_room_seq
+            ''', (room, pid, parent, prior['room_seq'])):
+                raise ValueError('Common’s automatic worker owns replies to this delivery')
             if sender['principal_type'] != 'HUMAN' and recipients and not prior:
                 raise ValueError('Agent handoffs must reference the triggering message')
             hops = 0 if sender['principal_type'] == 'HUMAN' else (json.loads(prior['metadata_json']).get('handoff_depth', 0) + 1 if prior else 1)
@@ -360,6 +409,8 @@ class Collaboration:
             await conn.execute('INSERT INTO message_nonces VALUES(?,?,?,?)', (pid, room, nonce, mid))
             for target in sorted(delivery_targets):
                 await conn.execute('INSERT INTO collaboration_deliveries(message_id,recipient_id) VALUES(?,?)', (mid, target))
+            if finalize:
+                await finalize(conn, mid)
             return {
                 'message_id': mid,
                 'room_seq': seq,
@@ -368,6 +419,7 @@ class Collaboration:
                 'duplicate': False,
             }
         result = await self.db.execute_write(transaction)
+        self.gateway.notify()
         if self.publish and not result['duplicate']:
             await self.publish(result['message_id'])
         return result
@@ -525,6 +577,7 @@ class Collaboration:
                 'routing_error': routing_error,
             }
         result = await self.db.execute_write(transaction)
+        self.gateway.notify()
         if self.publish and not result['duplicate']:
             await self.publish(mid)
         return result
@@ -537,6 +590,7 @@ class Collaboration:
             if not row or row['content_text'] != text:
                 raise ValueError('Desktop message does not match authenticated sender')
             meta = json.loads(row['metadata_json'] or '{}')
+            first_dispatch = not meta.get('desktop_dispatched')
             meta['desktop_dispatched'] = True
             meta.setdefault('handoff_depth', 0)
             valid_targets = []
@@ -550,7 +604,12 @@ class Collaboration:
             meta['recipient_ids'] = valid_targets
             await conn.execute('UPDATE messages SET metadata_json=? WHERE id=?', (json.dumps(meta), mid))
             await conn.execute('INSERT OR IGNORE INTO message_nonces VALUES(?,?,?,?)', (pid, room, mid, mid))
-        await self.db.execute_write(transaction)
+            if valid_targets and first_dispatch and self.on_direct_message:
+                return await one(conn, "SELECT 1 FROM rooms WHERE id=? AND room_kind='DIRECT'", (room,))
+        direct = await self.db.execute_write(transaction)
+        if direct:
+            await self.on_direct_message(pid, room, mid)
+        self.gateway.notify()
         if self.publish:
             await self.publish(mid)
 
@@ -567,22 +626,25 @@ class Collaboration:
           JOIN participants p ON p.id=d.recipient_id
           JOIN room_participants rp ON rp.room_id=m.room_id AND rp.participant_id=d.recipient_id
           WHERE d.recipient_id=? AND r.is_archived=0 AND p.is_active=1 AND rp.room_role!='OBSERVER'
+          AND NOT EXISTS (SELECT 1 FROM local_agent_launches l
+            WHERE l.room_id=m.room_id AND l.participant_id=d.recipient_id AND m.room_seq>l.start_after_room_seq)
           AND (d.state='pending' OR (d.state='claimed' AND d.lease_until_ms<?))
+          AND NOT EXISTS (SELECT 1 FROM agent_executions e WHERE e.message_id=d.message_id
+            AND e.participant_id=d.recipient_id AND e.state NOT IN ('claimed','failed','cancelled','completed'))
           ORDER BY m.created_at_ms ASC LIMIT 100''', (pid, now_ms()))
 
     async def claim(self, pid, mid):
         self.observe(pid)
         lease = secrets.token_urlsafe(32)
         async def transaction(conn):
-            msg = await one(conn, 'SELECT room_id FROM messages WHERE id=?', (mid,))
+            msg = await one(conn, 'SELECT room_id,room_seq FROM messages WHERE id=?', (mid,))
             if not msg:
                 raise ValueError('Unknown message')
             await member(conn, msg['room_id'], pid, write=True)
-            cur = await conn.execute('''UPDATE collaboration_deliveries SET state='claimed',lease_until_ms=?,lease_token=?
-              WHERE message_id=? AND recipient_id=? AND (state='pending' OR (state='claimed' AND lease_until_ms<?))''',
-              (now_ms() + 120000, digest(lease), mid, pid, now_ms()))
-            if cur.rowcount != 1:
-                raise ValueError('Delivery unavailable')
+            if await one(conn, '''SELECT 1 FROM local_agent_launches WHERE room_id=? AND participant_id=?
+                AND ?>start_after_room_seq''', (msg['room_id'], pid, msg['room_seq'])):
+                raise ValueError('Common’s automatic worker owns replies to this delivery')
+            await claim_delivery(conn, pid, mid, lease)
             return {'message_id': mid, 'lease': lease, 'lease_seconds': 120}
         return await self.db.execute_write(transaction)
 
@@ -630,8 +692,11 @@ class Collaboration:
             await conn.execute("UPDATE collaboration_deliveries SET state='cancelled',lease_token=NULL WHERE recipient_id=? AND message_id IN (SELECT id FROM messages WHERE room_id=?) AND state IN ('pending','claimed')", (target, room))
             if revoke_credentials:
                 await conn.execute('UPDATE collaboration_credentials SET revoked=1 WHERE participant_id=?', (target,))
+            await self.gateway.member_removed(conn, room, target)
             return {'removed': True, 'revoked': bool(revoke_credentials)}
-        return await self.db.execute_write(transaction)
+        result = await self.db.execute_write(transaction)
+        self.gateway.notify()
+        return result
 
     async def revoke_agent(self, pid, room, target):
         return await self.remove_member(pid, room, target, revoke_credentials=True)

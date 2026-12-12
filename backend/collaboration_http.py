@@ -147,15 +147,60 @@ def create_app(chat, owner_id, owner_token, bound_port=None):
         pid, _ = await principal_with_token(request)
         return pid
 
+    mcp_setup_lock = asyncio.Lock()
+    local_agents = None
+    if bound_port and owner_token and os.name == 'nt':
+        from local_agent_launch import LocalAgentLaunch
+        local_agents = LocalAgentLaunch(chat, bound_port)
+        chat.on_direct_message = local_agents.on_direct_message
+
+    async def enroll_mcp_agent(pid, room, name):
+        import secrets
+        invitation = await chat.invite(pid, room, 'MEMBER', 'EXTERNAL_AGENT')
+        return await chat.redeem(invitation['invite_token'], name + ' ' + secrets.token_hex(3))
+
     async def call(pid, operation, data, raw_token=None):
         room = data.get('room_id', '')
+        if operation == 'sign_in_copilot':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            if local_agents is None:
+                raise ValueError('Local Copilot CLI sign-in is unavailable.')
+            try:
+                return await local_agents.sign_in_copilot()
+            except OSError:
+                raise ValueError('Common could not open Copilot CLI sign-in.') from None
+        if operation == 'launch_local_agent':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            if local_agents is None:
+                raise ValueError('Local automatic execution is unavailable.')
+            try:
+                return await local_agents.enable(pid, room, data.get('provider'), enroll_mcp_agent,
+                                                 data.get('participant_id'), data.get('include_pending', False))
+            except PermissionError:
+                raise
+            except OSError:
+                raise ValueError('Common could not prepare the local automatic agent.') from None
+        if operation in ('connect_codex_mcp', 'connect_local_mcp'):
+            if pid != owner_id or raw_token is not None or not bound_port:
+                raise PermissionError('Local operator required')
+            from local_mcp_setup import install
+            client = 'codex' if operation == 'connect_codex_mcp' else data.get('client')
+            async with mcp_setup_lock:
+                try:
+                    return await install(chat, pid, room, bound_port, enroll_mcp_agent,
+                                         data.get('agent_token'), client, data.get('participant_id'))
+                except PermissionError:
+                    raise
+                except OSError:
+                    raise ValueError('Common could not access the client’s settings or Windows Credential Manager.') from None
         if operation == 'create_agent_connection':
             if pid != owner_id or not bound_port: raise PermissionError('Local operator required')
-            import sys, secrets
+            import sys
             name = data.get('client', 'Coding agent')
             if not isinstance(name,str) or not 1 <= len(name) <= 60: raise ValueError('Invalid client name')
-            invitation = await chat.invite(pid, room, 'MEMBER', 'EXTERNAL_AGENT')
-            connection = await chat.redeem(invitation['invite_token'], name + ' ' + secrets.token_hex(3))
+            connection = await enroll_mcp_agent(pid, room, name)
             connection.update(server_url=f'http://127.0.0.1:{bound_port}',
                 python=sys.executable, script=str(Path(__file__).with_name('common_mcp.py')))
             return connection
@@ -163,6 +208,31 @@ def create_app(chat, owner_id, owner_token, bound_port=None):
             if pid != owner_id:
                 raise PermissionError('Local operator required')
             return await chat.route_local_reply(pid, data['message_id'], data.get('lease'))
+        if operation == 'bridge_diagnostics':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            from collaboration_desktop import external_delivery_diagnostics
+            return await external_delivery_diagnostics(chat, pid, room)
+        if operation == 'create_bridge_connection':
+            if pid != owner_id or raw_token is not None or not bound_port:
+                raise PermissionError('Local operator required')
+            import sys
+            result = await chat.gateway.enroll(pid, room, data['participant_id'], data['provider'],
+                                               data['mode'], data['workspace'], data.get('conversation_id'))
+            return dict(result, python=sys.executable, backend_dir=str(Path(__file__).resolve().parent),
+                        server_url=f'http://127.0.0.1:{bound_port}')
+        if operation == 'bridge_status':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            return await chat.gateway.status(pid, room)
+        if operation == 'cancel_bridge_execution':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            return await chat.gateway.cancel(pid, room, data['execution_id'])
+        if operation == 'resolve_bridge_execution':
+            if pid != owner_id or raw_token is not None:
+                raise PermissionError('Local operator required')
+            return await chat.gateway.resolve(pid, room, data['execution_id'], data.get('retry', False))
         if operation == 'desktop_poll':
             if pid != owner_id:
                 raise PermissionError('Local operator required')
@@ -366,7 +436,13 @@ def create_app(chat, owner_id, owner_token, bound_port=None):
     @asynccontextmanager
     async def lifespan(app):
         async with mcp.session_manager.run():
-            yield
+            if local_agents is not None:
+                await local_agents.restore()
+            try:
+                yield
+            finally:
+                if local_agents is not None:
+                    await local_agents.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -410,6 +486,39 @@ def create_app(chat, owner_id, owner_token, bound_port=None):
             return await call(pid, operation, await body(request), raw_token=raw_token)
         except PermissionError:
             return JSONResponse({'error': 'Access denied'}, status_code=403)
+        except (ValueError, KeyError, TypeError) as error:
+            return JSONResponse({'error': str(error)}, status_code=400)
+
+    @app.post('/api/bridge_worker/{operation}')
+    async def bridge_operation(operation: str, request: Request):
+        authorization = request.headers.get('authorization', '')
+        if not authorization.startswith('Bearer '):
+            return JSONResponse({'error': 'Bridge authentication required'}, status_code=403)
+        token = authorization[7:]
+        gateway = chat.gateway
+        try:
+            data = await body(request)
+            if operation == 'identify':
+                return await gateway._auth(token)
+            if operation == 'wait':
+                return await gateway.wait(token, data['status'], data.get('timeout_seconds', 20))
+            if operation == 'claim':
+                return await gateway.claim(token, data['message_id'])
+            execution, lease = data['execution_id'], data['lease']
+            if operation == 'context':
+                return await gateway.context(token, execution, lease)
+            if operation == 'renew':
+                return await gateway.renew(token, execution, lease)
+            if operation == 'progress':
+                return await gateway.progress(token, execution, lease, data['state'],
+                                              data.get('conversation_id'), data.get('preview'))
+            if operation == 'complete':
+                return await gateway.complete(token, execution, lease, data['text'], data.get('recipients', []))
+            if operation == 'fail':
+                return await gateway.fail(token, execution, lease, data['code'], data.get('ambiguous', False))
+            return JSONResponse({'error': 'Unknown bridge operation'}, status_code=404)
+        except PermissionError:
+            return JSONResponse({'error': 'Bridge access denied'}, status_code=403)
         except (ValueError, KeyError, TypeError) as error:
             return JSONResponse({'error': str(error)}, status_code=400)
 

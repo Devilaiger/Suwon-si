@@ -2,6 +2,19 @@
 from collaboration import now_ms
 
 
+async def external_delivery_diagnostics(chat, owner, room):
+    """Inspect queued external work with the same room authority as desktop dispatch."""
+    return await chat.db.fetch_all('''SELECT d.message_id,d.recipient_id,p.provider_kind,d.state,
+      MAX(0,?-m.created_at_ms) AS age_ms,'external_provider_excluded' AS desktop_dispatch
+      FROM collaboration_deliveries d JOIN messages m ON m.id=d.message_id
+      JOIN participants p ON p.id=d.recipient_id JOIN rooms r ON r.id=m.room_id
+      JOIN room_participants operator ON operator.room_id=m.room_id
+      WHERE m.room_id=? AND operator.participant_id=? AND operator.room_role IN ('OWNER','MODERATOR')
+        AND r.is_archived=0 AND p.provider_kind IN ('MCP','REMOTE')
+        AND d.state IN ('pending','claimed')
+      ORDER BY m.room_seq,d.recipient_id LIMIT 100''', (now_ms(), room, owner))
+
+
 async def poll_desktop(chat, owner, supported, leases, include_expired=False):
     if not isinstance(supported, list) or len(supported) > 256 or not all(isinstance(x, str) for x in supported):
         raise ValueError('Invalid desktop providers')

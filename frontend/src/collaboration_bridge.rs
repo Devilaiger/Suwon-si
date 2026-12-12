@@ -14,6 +14,7 @@ pub(crate) fn bridge_http() -> Option<&'static (tokio::runtime::Runtime, reqwest
             .ok()?;
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .ok()?;

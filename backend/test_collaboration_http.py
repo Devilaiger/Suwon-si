@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import secrets
 import socket
@@ -111,6 +112,184 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             if getattr(error,'winerror',None)==5:
                 self.skipTest('Windows denied child-process pipe creation; stdio transport not validated here')
             raise
+
+    @unittest.skipUnless(os.name == 'nt', 'automatic Codex setup uses Windows Credential Manager')
+    async def test_automatic_codex_setup_preserves_identity_and_existing_servers(self):
+        room = 'room-global-control'
+        app = create_app(self.chat, self.owner, self.owner_token, bound_port=8765)
+        saved, installs = {}, []
+        other = {'name': 'other-user-server', 'transport': {'type': 'stdio', 'command': 'other.exe'}}
+        servers = [other]
+
+        async def codex(_executable, operation, *args, capture=False):
+            if operation == 'list':
+                self.assertTrue(capture)
+                return json.dumps(servers)
+            self.assertEqual(operation, 'add')
+            name, separator, command, *arguments = args
+            self.assertEqual(separator, '--')
+            self.assertEqual(arguments[-2:], ['--credential', name])
+            self.assertNotIn('--env', args)
+            installs.append(name)
+            servers.append({'name': name, 'enabled': True, 'transport': {
+                'type': 'stdio', 'command': command, 'args': arguments,
+            }})
+
+        with (patch('local_mcp_setup.codex_executable', return_value=Path('codex.exe')),
+              patch('local_mcp_setup.cli', side_effect=codex) as subprocess_call,
+              patch('local_mcp_setup.verify_connection', return_value=True) as verify,
+              patch('mcp_credentials.load', side_effect=saved.get),
+              patch('mcp_credentials.save', side_effect=lambda name, url, token: saved.update(
+                  {name: {'url': url, 'token': token}}))):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1') as client:
+                path = '/api/connect_codex_mcp'
+                response = await client.post(path, headers={'Authorization': 'Bearer ' + self.agent['token']},
+                                             json={'room_id': room})
+                self.assertEqual(response.status_code, 403)
+                subprocess_call.assert_not_called()
+                owner = {'Authorization': 'Bearer ' + self.owner_token}
+                manual = await client.post('/api/create_agent_connection', headers=owner,
+                                           json={'room_id': room, 'client': 'Codex'})
+                self.assertEqual(manual.status_code, 200)
+                first = await client.post(path, headers=owner, json={
+                    'room_id': room, 'agent_token': manual.json()['token'],
+                })
+                self.assertEqual(first.status_code, 200, first.text)
+                second = await client.post('/api/connect_local_mcp', headers=owner,
+                                           json={'room_id': room, 'client': 'codex'})
+                self.assertEqual(second.json(), first.json())
+                self.assertIs(first.json()['verified'], True)
+                self.assertEqual(verify.await_count, 2)
+                self.assertEqual(first.json()['participant_id'], manual.json()['participant_id'])
+                name = first.json()['server_name']
+                self.assertEqual(installs, [name])
+                self.assertEqual(servers[0], other)
+                self.assertNotIn(saved[name]['token'], first.text)
+                self.assertEqual(await self.chat.authenticate(saved[name]['token']), first.json()['participant_id'])
+                servers[1]['transport']['command'] = 'someone-elses-server.exe'
+                refused = await client.post(path, headers=owner, json={'room_id': room})
+                self.assertEqual(refused.status_code, 400)
+                self.assertEqual(installs, [name])
+
+    @unittest.skipUnless(os.name == 'nt', 'local MCP reconnection is available on Windows')
+    async def test_reconnect_existing_mcp_teammate_preserves_inbox_and_credentials(self):
+        room = 'room-global-control'
+        app = create_app(self.chat, self.owner, self.owner_token, bound_port=8765)
+        owner = {'Authorization': 'Bearer ' + self.owner_token}
+        pending = await self.chat.send(self.owner, room, 'Fixture message', [self.agent['participant_id']], 'resume-mcp')
+        saved = {}
+        with (patch('local_mcp_setup.configure_antigravity') as configure,
+              patch('local_mcp_setup.verify_connection', return_value=True),
+              patch('mcp_credentials.load', side_effect=saved.get),
+              patch('mcp_credentials.save', side_effect=lambda name, url, token: saved.update(
+                  {name: {'url': url, 'token': token}}))):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1') as client:
+                endpoint = '/api/connect_local_mcp'
+                payload = {'room_id': room, 'client': 'antigravity'}
+                baseline = await client.post(endpoint, headers=owner, json=payload)
+                self.assertEqual(baseline.status_code, 200, baseline.text)
+                default_name = baseline.json()['server_name']
+                original = saved[default_name].copy()
+                payload['participant_id'] = self.agent['participant_id']
+                denied = await client.post(endpoint, headers={'Authorization': 'Bearer ' + self.agent['token']},
+                                           json=payload)
+                self.assertEqual(denied.status_code, 403)
+                response = await client.post(endpoint, headers=owner, json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                identity = response.json()
+                self.assertTrue(identity['reconnected'])
+                self.assertEqual(identity['participant_id'], self.agent['participant_id'])
+                self.assertNotEqual(identity['server_name'], default_name)
+                self.assertEqual(saved[default_name], original)
+                recovered = saved[identity['server_name']]['token']
+                self.assertNotIn(recovered, response.text)
+                self.assertEqual(await self.chat.authenticate(recovered), self.agent['participant_id'])
+                self.assertEqual(await self.chat.authenticate(self.agent['token']), self.agent['participant_id'])
+                self.assertEqual([row['message_id'] for row in await self.chat.inbox(self.agent['participant_id'])],
+                                 [pending['message_id']])
+                repeated = await client.post(endpoint, headers=owner, json=payload)
+                self.assertEqual(repeated.json(), identity)
+                self.assertEqual(saved[identity['server_name']]['token'], recovered)
+                approved_calls = configure.call_count
+                wrong_identity = await client.post(endpoint, headers=owner,
+                                                   json={**payload, 'participant_id': self.owner})
+                self.assertEqual(wrong_identity.status_code, 400)
+                self.assertEqual(configure.call_count, approved_calls)
+                await self.chat.revoke_agent(self.owner, room, self.agent['participant_id'])
+                with self.assertRaises(PermissionError):
+                    await self.chat.authenticate(recovered)
+                refused = await client.post(endpoint, headers=owner, json=payload)
+                self.assertEqual(refused.status_code, 403)
+
+    @unittest.skipUnless(os.name == 'nt', 'automatic Antigravity setup uses Windows file replacement')
+    async def test_antigravity_setup_adds_only_its_server(self):
+        import ctypes
+        from local_mcp_setup import configure_antigravity
+        home = Path(self.tmp.name)
+        config = home / '.gemini' / 'config' / 'mcp_config.json'
+        args = ['-E', 'common_mcp.py', '--credential', 'common-antigravity-test']
+        with patch('local_mcp_setup.Path.home', return_value=home):
+            configure_antigravity('common-antigravity-test', 'python.exe', args)
+            original = json.loads(config.read_bytes())
+            self.assertEqual(original['mcpServers']['common-antigravity-test'],
+                             {'command': 'python.exe', 'args': args})
+            original['mcpServers']['other'] = {'command': 'other.exe', 'env': {'VALUE': 'saved'}}
+            original['preferences'] = {'one': True}
+            config.write_text(json.dumps(original), encoding='utf-8')
+            try:
+                configure_antigravity('common-antigravity-other-room', 'python.exe', args)
+            except PermissionError as error:
+                if getattr(error, 'winerror', None) == 5:
+                    self.skipTest('Windows denied settings replacement in this environment')
+                raise
+            updated = json.loads(config.read_bytes())
+            self.assertEqual(updated['preferences'], original['preferences'])
+            self.assertEqual(updated['mcpServers']['other'], original['mcpServers']['other'])
+            self.assertIn('common-antigravity-other-room', updated['mcpServers'])
+            previous_bytes = config.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'already in use'):
+                configure_antigravity('other', 'python.exe', args)
+            self.assertEqual(config.read_bytes(), previous_bytes)
+
+            def fail_after_moving_original(path, _replacement, backup, *_):
+                os.rename(path, backup)
+                ctypes.set_last_error(1177)
+                return False
+
+            with patch('local_mcp_setup.ctypes.WinDLL') as library:
+                library.return_value.ReplaceFileW.side_effect = fail_after_moving_original
+                with self.assertRaises(OSError):
+                    configure_antigravity('common-antigravity-failed', 'python.exe', args)
+            self.assertEqual(config.read_bytes(), previous_bytes)
+            self.assertEqual(list(config.parent.iterdir()), [config])
+
+    @unittest.skipUnless(os.name == 'nt', 'automatic VS Code setup uses Windows file replacement')
+    async def test_vscode_setup_repairs_generated_entry_and_preserves_workspace_settings(self):
+        from local_mcp_setup import SCRIPT, configure_vscode
+
+        workspace = Path(self.tmp.name)
+        name = 'common-vscode-0123456789abcdef'
+        args = ['-E', str(SCRIPT), '--credential', name]
+        config = workspace / '.vscode' / 'mcp.json'
+        configure_vscode(name, sys.executable, args, workspace)
+        expected = {'type': 'stdio', 'command': sys.executable, 'args': args}
+        self.assertEqual(json.loads(config.read_bytes()), {'servers': {name: expected}})
+
+        legacy = {'type': 'stdio', 'command': sys.executable, 'args': [str(SCRIPT)],
+                  'env': {'COMMON_SERVER_URL': 'http://127.0.0.1:8765', 'COMMON_AGENT_TOKEN': 'invalid'}}
+        other = {'type': 'http', 'url': 'https://example.invalid/mcp'}
+        inputs = [{'type': 'promptString', 'id': 'other-input'}]
+        original = {'servers': {'common-copilot': legacy, 'unrelated': other}, 'inputs': inputs}
+        config.write_text(json.dumps(original), encoding='utf-8')
+        configure_vscode(name, sys.executable, args, workspace)
+        self.assertEqual(json.loads(config.read_bytes()), {'servers': {name: expected, 'unrelated': other},
+                                                          'inputs': inputs})
+
+        legacy['env']['COMMON_AGENT_TOKEN'] = secrets.token_urlsafe(32)
+        config.write_text(json.dumps(original), encoding='utf-8')
+        configure_vscode(name, sys.executable, args, workspace)
+        self.assertEqual(json.loads(config.read_bytes()), {'servers': {**original['servers'], name: expected},
+                                                          'inputs': inputs})
 
     async def exercise_transport(self,stdio):
         sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(32)

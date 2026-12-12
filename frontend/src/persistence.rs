@@ -805,8 +805,8 @@ impl LocalDb {
         let ts = now_ms();
         conn.execute(
             "INSERT OR IGNORE INTO room_participants (room_id, participant_id, room_role, can_invoke_tools, joined_at_ms)
-             VALUES (?1, ?2, 'MEMBER', 1, ?3)",
-            params![rid, canonical.id, ts],
+             VALUES (?1, ?2, 'MEMBER', ?3, ?4)",
+            params![rid, canonical.id, !is_external_mcp_participant(&canonical), ts],
         )?;
         Ok((rid, canonical))
     }

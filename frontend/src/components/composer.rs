@@ -276,13 +276,25 @@ impl GlobalChatApp {
             .filter(|p| p.principal_type != "HUMAN" && p.principal_type != "SYSTEM")
             .cloned()
             .collect();
+        let everyone = self.everyone_selected || self.recipient_mode == RecipientMode::AllRoomAi;
+        let external_client = room_ais.iter()
+            .filter(|agent| crate::persistence::is_external_mcp_participant(agent)
+                && (everyone || self.selected_recipient_ids.contains(&agent.id)))
+            .find_map(|agent| {
+                let name = agent.display_name.to_ascii_lowercase();
+                if name.starts_with("codex") { Some(0) }
+                else if name.starts_with("antigravity") { Some(1) }
+                else if name.starts_with("claude code") { Some(2) }
+                else if name.starts_with("vs code / copilot") { Some(4) }
+                else { None }
+            });
         let tray_participants: Vec<UiParticipant> = if !room_ais.is_empty() {
             room_ais.iter().take(4).cloned().collect()
         } else {
             self.participants.iter().take(4).cloned().collect()
         };
         let ai_name_refs: Vec<&str> = room_ais.iter().map(|p| p.display_name.as_str()).collect();
-        let (tray_badge, tray_detail) = summarize_composer_tray_status(
+        let (mut tray_badge, tray_detail) = summarize_composer_tray_status(
             self.is_connected,
             &self.status_text,
             typing_indicator.as_deref(),
@@ -292,7 +304,14 @@ impl GlobalChatApp {
         );
         let is_working = typing_indicator.is_some() || !self.active_generation_ids.is_empty();
         let is_connecting = !self.is_connected && !is_working;
-        let has_connected_ais = self.is_connected && !room_ais.is_empty();
+        let external_count = room_ais.iter()
+            .filter(|participant| crate::persistence::is_external_mcp_participant(participant))
+            .count();
+        if self.is_connected && !is_working && external_count > 0 {
+            let count = room_ais.len();
+            tray_badge = format!("{count} {}", if count == 1 { "agent" } else { "agents" });
+        }
+        let has_connected_ais = self.is_connected && room_ais.len() > external_count;
         let dark_mode = is_dark();
         let footer_color = COMPOSER_FOOTER_INK();
 
@@ -568,6 +587,19 @@ impl GlobalChatApp {
                                         ),
                                 )
                             })
+                            .when_some(external_client, |box_elem, client| box_elem.child(
+                                div().flex().flex_wrap().items_center().gap_2().text_xs().text_color(rgb(INK_MUTED()))
+                                    .child("External agent tags wait for an automatic worker or a client to check its inbox.")
+                                    .child(div().id("composer-external-agent-setup").cursor_pointer()
+                                        .text_color(rgb(ACCENT_INK())).child("Set up replies")
+                                        .on_click(cx.listener(move |app, _, _, cx| {
+                                            app.active_modal = ActiveModal::Invite;
+                                            app.invite_step = InviteStep::AiTeammate;
+                                            app.ai_subtab = AiSubTab::ProviderAccount;
+                                            app.mcp_client_index = client;
+                                            cx.notify();
+                                        }))),
+                            ))
                             // Attachment Preview Row (Above Editor)
                             .when(!self.pending_attachments.is_empty(), |box_elem| {
                                 let atts = self.pending_attachments.clone();
