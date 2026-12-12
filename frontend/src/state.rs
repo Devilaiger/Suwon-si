@@ -18,10 +18,16 @@ pub struct DismissedOverlaySnapshot {
     pub emoji_picker_open: bool,
     pub workspace_menu_open: bool,
     pub header_participants_open: bool,
+    pub palette_menu_open: bool,
     pub room_context_menu: Option<String>,
     pub active_msg_menu: Option<usize>,
     pub reaction_picker_msg_id: Option<String>,
     pub ai_card_menu_participant_id: Option<String>,
+    pub room_quick_menu_open: bool,
+    pub person_menu_participant_id: Option<String>,
+    pub sc_sort_menu_open: bool,
+    pub sc_upload_menu_open: bool,
+    pub shared_file_menu_id: Option<String>,
 }
 
 pub struct GlobalChatApp {
@@ -45,6 +51,7 @@ pub struct GlobalChatApp {
 
     // Interactive UI State
     pub current_workspace: String,
+    pub workspace_mode: WorkspaceMode,
     pub search_query: String,
     pub search_active: bool,
     pub audience_mode: String,
@@ -66,20 +73,41 @@ pub struct GlobalChatApp {
     pub room_attachment_drafts: HashMap<String, Vec<ComposerAttachment>>,
     pub spaces_collapsed: bool,
     pub dms_collapsed: bool,
+    pub personal_collapsed: bool,
+    pub people_collapsed: bool,
+    pub roster_collapsed: bool,
+    pub shared_context_collapsed: bool,
+    pub space_filter: SpaceFilter,
     pub density: u32,
     pub appearance: crate::theme::Appearance,
+    pub theme_palette: crate::theme::ThemePalette,
+    pub accent: crate::theme::AccentColor,
     pub left_width: f32,
     pub right_width: f32,
     pub visible_left: bool,
     pub visible_right: bool,
+    pub left_dockable: bool,
+    pub right_dockable: bool,
+    pub left_overlay_open: bool,
+    pub right_overlay_open: bool,
+    pub left_width_anim: SidebarSlideState,
+    pub right_width_anim: SidebarSlideState,
+    pub left_overlay_anim: SidebarSlideState,
+    pub right_overlay_anim: SidebarSlideState,
+    pub section_anim_gens: [u64; 7],
     pub room_panel: RoomPanel,
     pub resizing_panel: Option<(bool, f32, f32)>,
     pub left_sidebar_open: bool,
+    pub left_sidebar_rail: bool,
     pub right_sidebar_open: bool,
     pub active_input_field: ActiveInputField,
     pub toast_message: Option<String>,
     pub replying_to: Option<(String, String)>,
     pub replying_to_id: Option<String>,
+    pub editing_message_id: Option<String>,
+    pub active_thread_root_id: Option<String>,
+    pub thread_editor: Entity<crate::components::composer_editor::ComposerEditor>,
+    pub _thread_sub: Subscription,
     pub active_msg_menu: Option<usize>,
     pub audience_menu_open: bool,
     pub tag_menu_open: bool,
@@ -246,6 +274,22 @@ pub struct GlobalChatApp {
     pub shared_context_search: String,
     pub shared_context_filter: String,
     pub shared_context_sort_desc: bool,
+    pub shared_context_sort_mode: SharedContextSort,
+    pub context_manager_open: bool,
+    pub context_upload_in_flight: bool,
+    pub selected_shared_file_ids: HashSet<String>,
+    pub room_quick_menu_open: bool,
+    pub person_menu_participant_id: Option<String>,
+    pub sc_sort_menu_open: bool,
+    pub sc_upload_menu_open: bool,
+    pub shared_file_menu_id: Option<String>,
+    pub agent_config_target_id: Option<String>,
+    pub agent_config_instructions: String,
+    pub agent_config_task: String,
+    pub agent_config_model_draft: String,
+    pub rename_file_target_id: Option<String>,
+    pub rename_file_draft: String,
+    pub pending_destructive_action: Option<PendingDestructiveAction>,
     pub viewer_file: Option<UiSharedFile>,
     pub viewer_siblings: Vec<UiSharedFile>,
     pub viewer_preview: Option<crate::file_preview::DecodedPreview>,
@@ -286,10 +330,29 @@ pub struct GlobalChatApp {
     pub expanded_tool_messages: HashSet<String>,
     pub workspace_menu_open: bool,
     pub header_participants_open: bool,
+    pub palette_menu_open: bool,
     pub ai_card_menu_participant_id: Option<String>,
     pub dismissed_overlays_on_down: Option<DismissedOverlaySnapshot>,
     pub workspace_btn_bounds: Bounds<Pixels>,
     pub header_participants_bounds: Bounds<Pixels>,
+    pub palette_btn_bounds: Bounds<Pixels>,
+    pub saved_prompts: Vec<SavedPromptTemplate>,
+    pub prompt_lib_category: String,
+    pub prompt_lib_search: String,
+    pub prompt_lib_new_open: bool,
+    pub prompt_lib_new_title: String,
+    pub prompt_lib_new_category: String,
+    pub prompt_lib_new_body: String,
+    pub selected_chat_list: Option<String>,
+    pub custom_chat_lists: Vec<ChatListDef>,
+    pub room_list_tags: HashMap<String, Vec<String>>,
+    pub archived_rooms: HashSet<String>,
+    pub new_chat_list_open: bool,
+    pub new_chat_list_name: String,
+    pub new_chat_list_color: u32,
+    pub docs_modal_search: String,
+    pub docs_modal_filter: String,
+    pub history_modal_search: String,
     pub reduced_motion: bool,
 }
 
@@ -2687,6 +2750,12 @@ impl GlobalChatApp {
                 this.search_query = text.clone(); this.search_index = 0; cx.notify();
             }
         });
+        let thread_editor = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Reply in thread…", cx));
+        let thread_sub = cx.subscribe(&thread_editor, |this, _, event, cx| {
+            if let crate::components::composer_editor::ComposerEditorEvent::Submit = event {
+                this.submit_thread_reply(cx);
+            }
+        });
         let ui_prefs = crate::persistence::load_ui_prefs_from_path(
             &crate::persistence::ui_prefs_file_path(),
         )
@@ -2709,7 +2778,8 @@ impl GlobalChatApp {
             active_room: init_active_room,
             active_modal: ActiveModal::None,
 
-            current_workspace: "common".into(),
+            current_workspace: "Suwon si".into(),
+            workspace_mode: ui_prefs.workspace_mode,
             search_query: "".into(),
             search_active: false,
             audience_mode: "Room message".into(),
@@ -2722,19 +2792,54 @@ impl GlobalChatApp {
             navigation_editors_bound: false,
             room_drafts: ui_prefs.room_drafts.clone(), density: ui_prefs.density.min(2),
             spaces_collapsed: ui_prefs.spaces_collapsed, dms_collapsed: ui_prefs.dms_collapsed,
+            personal_collapsed: ui_prefs.personal_collapsed,
+            people_collapsed: ui_prefs.people_collapsed,
+            roster_collapsed: ui_prefs.roster_collapsed,
+            shared_context_collapsed: ui_prefs.shared_context_collapsed,
+            space_filter: SpaceFilter::All,
             appearance: ui_prefs.appearance,
+            theme_palette: ui_prefs.theme_palette,
+            accent: ui_prefs.accent,
             left_width: (ui_prefs.left_width as f32).clamp(190., 340.),
             right_width: (ui_prefs.right_width as f32).clamp(240., 420.),
             visible_left: ui_prefs.left_sidebar_open,
             visible_right: ui_prefs.right_sidebar_open,
+            left_dockable: true,
+            right_dockable: true,
+            left_overlay_open: false,
+            right_overlay_open: false,
+            left_width_anim: SidebarSlideState::settled(if ui_prefs.left_sidebar_open {
+                if ui_prefs.left_sidebar_rail {
+                    crate::theme::LEFT_SIDEBAR_RAIL_WIDTH
+                } else {
+                    (ui_prefs.left_width as f32).clamp(190., 340.)
+                }
+            } else {
+                0.0
+            }),
+            right_width_anim: SidebarSlideState::settled(
+                if ui_prefs.right_sidebar_open && ui_prefs.workspace_mode != WorkspaceMode::Harness {
+                    (ui_prefs.right_width as f32).clamp(240., 420.)
+                } else {
+                    0.0
+                },
+            ),
+            left_overlay_anim: SidebarSlideState::settled(0.0),
+            right_overlay_anim: SidebarSlideState::settled(0.0),
+            section_anim_gens: [0; 7],
             room_panel: RoomPanel::Roster,
             resizing_panel: None,
             left_sidebar_open: ui_prefs.left_sidebar_open,
+            left_sidebar_rail: ui_prefs.left_sidebar_rail,
             active_input_field: ActiveInputField::ChatMessage,
             right_sidebar_open: ui_prefs.right_sidebar_open,
             toast_message: None,
             replying_to: None,
             replying_to_id: None,
+            editing_message_id: None,
+            active_thread_root_id: None,
+            thread_editor,
+            _thread_sub: thread_sub,
             active_msg_menu: None,
             audience_menu_open: false,
             tag_menu_open: false,
@@ -2940,7 +3045,23 @@ impl GlobalChatApp {
 
             shared_context_search: String::new(),
             shared_context_filter: "ALL".into(),
-            shared_context_sort_desc: true,
+            shared_context_sort_desc: ui_prefs.shared_context_sort_mode == SharedContextSort::Newest,
+            shared_context_sort_mode: ui_prefs.shared_context_sort_mode,
+            context_manager_open: false,
+            context_upload_in_flight: false,
+            selected_shared_file_ids: HashSet::new(),
+            room_quick_menu_open: false,
+            person_menu_participant_id: None,
+            sc_sort_menu_open: false,
+            sc_upload_menu_open: false,
+            shared_file_menu_id: None,
+            agent_config_target_id: None,
+            agent_config_instructions: String::new(),
+            agent_config_task: String::new(),
+            agent_config_model_draft: String::new(),
+            rename_file_target_id: None,
+            rename_file_draft: String::new(),
+            pending_destructive_action: None,
             viewer_file: None,
             viewer_siblings: Vec::new(),
             viewer_preview: None,
@@ -2978,10 +3099,29 @@ impl GlobalChatApp {
             expanded_tool_messages: HashSet::new(),
             workspace_menu_open: false,
             header_participants_open: false,
+            palette_menu_open: false,
             ai_card_menu_participant_id: None,
             dismissed_overlays_on_down: None,
             workspace_btn_bounds: Bounds::default(),
             header_participants_bounds: Bounds::default(),
+            palette_btn_bounds: Bounds::default(),
+            saved_prompts: ui_prefs.saved_prompts.clone(),
+            prompt_lib_category: "All".into(),
+            prompt_lib_search: String::new(),
+            prompt_lib_new_open: false,
+            prompt_lib_new_title: String::new(),
+            prompt_lib_new_category: "Custom".into(),
+            prompt_lib_new_body: String::new(),
+            selected_chat_list: None,
+            custom_chat_lists: ui_prefs.custom_chat_lists.clone(),
+            room_list_tags: ui_prefs.room_list_tags.clone(),
+            archived_rooms: ui_prefs.archived_rooms.iter().cloned().collect(),
+            new_chat_list_open: false,
+            new_chat_list_name: String::new(),
+            new_chat_list_color: 0x0ea5e9,
+            docs_modal_search: String::new(),
+            docs_modal_filter: "All".into(),
+            history_modal_search: String::new(),
             reduced_motion: ui_prefs.reduced_motion || crate::theme::prefers_reduced_motion_default(),
         };
         // Runtime jobs are not resumed by loading history. Preserve partial content,
@@ -3006,12 +3146,25 @@ impl GlobalChatApp {
         let prefs = crate::persistence::PersistedUiPrefs {
             attachment_drafts, reduced_motion: self.reduced_motion,
             spaces_collapsed: self.spaces_collapsed, dms_collapsed: self.dms_collapsed,
+            personal_collapsed: self.personal_collapsed,
+            people_collapsed: self.people_collapsed,
+            roster_collapsed: self.roster_collapsed,
+            shared_context_collapsed: self.shared_context_collapsed,
+            shared_context_sort_mode: self.shared_context_sort_mode,
             appearance: self.appearance,
+            theme_palette: self.theme_palette,
+            accent: self.accent,
             room_drafts: self.room_drafts.clone(), density: self.density,
+            saved_prompts: self.saved_prompts.clone(),
+            custom_chat_lists: self.custom_chat_lists.clone(),
+            room_list_tags: self.room_list_tags.clone(),
+            archived_rooms: self.archived_rooms.iter().cloned().collect(),
             left_width: self.left_width as u32,
             right_width: self.right_width as u32,
             left_sidebar_open: self.left_sidebar_open,
+            left_sidebar_rail: self.left_sidebar_rail,
             right_sidebar_open: self.right_sidebar_open,
+            workspace_mode: self.workspace_mode,
         };
         crate::persistence::queue_ui_preferences(prefs);
     }
@@ -3024,16 +3177,98 @@ impl Render for GlobalChatApp {
             self.navigation_editors_bound = true;
         }
         crate::theme::apply_appearance(self.appearance, window.appearance());
+        crate::theme::apply_theme_palette(self.theme_palette);
+        crate::theme::apply_accent(self.accent);
         let vp = window.viewport_size();
         let vp_w: f32 = vp.width.into();
         let vp_h: f32 = vp.height.into();
         let compact_panels = false;
-        (self.visible_left, self.visible_right) = crate::theme::visible_panels(vp_w, self.left_sidebar_open, self.right_sidebar_open, self.left_width, self.right_width);
+        let effective_left_w = if self.left_sidebar_rail {
+            crate::theme::LEFT_SIDEBAR_RAIL_WIDTH
+        } else {
+            self.left_width
+        };
+        let is_harness = self.workspace_mode == WorkspaceMode::Harness;
+        let (can_dock_left, can_dock_right) = crate::theme::can_dock_sidebars(
+            vp_w,
+            self.left_sidebar_open,
+            effective_left_w,
+            self.right_width,
+        );
+        self.left_dockable = can_dock_left;
+        self.right_dockable = can_dock_right;
+        self.visible_left = self.left_sidebar_open && can_dock_left;
+        self.visible_right = !is_harness && self.right_sidebar_open && can_dock_right;
+        if can_dock_left {
+            self.left_overlay_open = false;
+        }
+        if can_dock_right || is_harness {
+            self.right_overlay_open = false;
+        }
+
+        let left_target_w = if self.visible_left { effective_left_w } else { 0.0 };
+        let right_target_w = if self.visible_right { self.right_width } else { 0.0 };
+        if matches!(self.resizing_panel, Some((true, _, _))) {
+            self.left_width_anim.snap(left_target_w);
+        } else {
+            self.left_width_anim.set_target(left_target_w, self.reduced_motion);
+        }
+        if matches!(self.resizing_panel, Some((false, _, _))) {
+            self.right_width_anim.snap(right_target_w);
+        } else {
+            self.right_width_anim.set_target(right_target_w, self.reduced_motion);
+        }
+
+        let drawer_left_target = if self.left_overlay_open && !can_dock_left {
+            (vp_w - 40.0).clamp(220.0, self.left_width.max(256.0))
+        } else {
+            0.0
+        };
+        let drawer_right_target = if self.right_overlay_open && !can_dock_right && !is_harness {
+            (vp_w - 40.0).clamp(240.0, self.right_width.max(300.0))
+        } else {
+            0.0
+        };
+        self.left_overlay_anim.set_target(drawer_left_target, self.reduced_motion);
+        self.right_overlay_anim.set_target(drawer_right_target, self.reduced_motion);
+
+        let anim_left = self.left_width_anim.step(crate::theme::SIDEBAR_SLIDE_MS, self.reduced_motion);
+        let anim_right = self.right_width_anim.step(crate::theme::SIDEBAR_SLIDE_MS, self.reduced_motion);
+        let anim_ov_left = self.left_overlay_anim.step(crate::theme::SIDEBAR_SLIDE_MS, self.reduced_motion);
+        let anim_ov_right = self.right_overlay_anim.step(crate::theme::SIDEBAR_SLIDE_MS, self.reduced_motion);
+        if anim_left || anim_right || anim_ov_left || anim_ov_right {
+            window.request_animation_frame();
+        }
+
+        let cur_left_w = self.left_width_anim.value;
+        let use_rail_left = self.left_sidebar_rail && cur_left_w <= crate::theme::LEFT_SIDEBAR_RAIL_WIDTH + 4.0;
+        let left_inner_w = if use_rail_left {
+            crate::theme::LEFT_SIDEBAR_RAIL_WIDTH
+        } else {
+            self.left_width
+        };
+        let left_offset_x = -(left_inner_w - cur_left_w).max(0.0);
+        let left_opacity = 0.25 + 0.75 * (cur_left_w / left_inner_w.max(1.0)).clamp(0.0, 1.0);
+
+        let cur_right_w = if is_harness { 0.0 } else { self.right_width_anim.value };
+        let right_inner_w = self.right_width;
+        let right_opacity = 0.25 + 0.75 * (cur_right_w / right_inner_w.max(1.0)).clamp(0.0, 1.0);
+        let right_settled_open = self.visible_right && cur_right_w >= right_inner_w - 0.5;
+
+        let ov_left_w = self.left_overlay_anim.value;
+        let ov_right_w = if is_harness { 0.0 } else { self.right_overlay_anim.value };
+        let ov_left_inner = (vp_w - 40.0).clamp(220.0, self.left_width.max(256.0));
+        let ov_right_inner = (vp_w - 40.0).clamp(240.0, self.right_width.max(300.0));
+        let has_drawer_overlay = ov_left_w >= 0.5 || ov_right_w >= 0.5;
+        let drawer_backdrop_alpha = (ov_left_w / ov_left_inner.max(1.0))
+            .max(ov_right_w / ov_right_inner.max(1.0))
+            .clamp(0.0, 1.0);
+
         let modal_open = self.active_modal != ActiveModal::None || self.post_login_choice_provider.is_some();
 
         div()
             .id("tandem-root")
-            .font_family("Segoe UI")
+            .font_family("Inter")
             .text_color(rgb(crate::theme::INK_PRIMARY()))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if let Some((left, start, width)) = this.resizing_panel {
@@ -3073,8 +3308,27 @@ impl Render for GlobalChatApp {
                     .flex()
                     .flex_row()
                     .overflow_hidden()
-                    .when(self.visible_left, |panel| {
-                        panel.child(self.render_left_sidebar(compact_panels, cx)).child(self.render_panel_resizer(true, cx))
+                    .when(cur_left_w >= 0.5, |panel| {
+                        let p = panel.child(
+                            div()
+                                .w(px(cur_left_w))
+                                .h_full()
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .opacity(left_opacity)
+                                .child(
+                                    div()
+                                        .w(px(left_inner_w))
+                                        .h_full()
+                                        .ml(px(left_offset_x))
+                                        .child(self.render_left_sidebar_view(compact_panels, use_rail_left, false, cx)),
+                                ),
+                        );
+                        if self.visible_left && !self.left_sidebar_rail && cur_left_w >= left_inner_w - 1.0 {
+                            p.child(self.render_panel_resizer(true, cx))
+                        } else {
+                            p
+                        }
                     })
                     .child(
                         div()
@@ -3086,14 +3340,107 @@ impl Render for GlobalChatApp {
                             .h_full()
                             .overflow_hidden()
                             .bg(rgb(crate::theme::BG_CANVAS()))
-                            .child(self.render_inline_search_bar(cx))
-                            .child(self.render_messages_stream(cx))
-                            .child(self.render_composer(cx)),
+                            .when(is_harness, |center| center.child(self.render_harness_workspace(cx)))
+                            .when(!is_harness, |center| {
+                                center
+                                    .child(self.render_inline_search_bar(cx))
+                                    .child(self.render_messages_stream(cx))
+                                    .child(self.render_composer(cx))
+                            }),
                     )
-                    .when(self.visible_right, |body| {
-                        body.child(self.render_panel_resizer(false, cx)).child(self.render_right_sidebar(compact_panels, cx))
+                    .when(cur_right_w >= 0.5, |body| {
+                        let b = if right_settled_open {
+                            body.child(self.render_panel_resizer(false, cx))
+                        } else {
+                            body
+                        };
+                        b.child(
+                            div()
+                                .w(px(cur_right_w))
+                                .h_full()
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .opacity(right_opacity)
+                                .child(
+                                    div()
+                                        .w(px(right_inner_w))
+                                        .h_full()
+                                        .child(self.render_right_sidebar_view(compact_panels, false, cx)),
+                                ),
+                        )
                     }),
             )
+            .when(has_drawer_overlay && !modal_open, |root| {
+                let left_ov_alpha = (ov_left_w / ov_left_inner.max(1.0)).clamp(0.0, 1.0);
+                let right_ov_alpha = (ov_right_w / ov_right_inner.max(1.0)).clamp(0.0, 1.0);
+                root.child(
+                    div()
+                        .id("sidebar-drawer-layer")
+                        .absolute()
+                        .inset_0()
+                        .child(
+                            div()
+                                .id("sidebar-drawer-backdrop")
+                                .absolute()
+                                .top(px(crate::theme::HEADER_HEIGHT))
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .occlude()
+                                .bg(rgba(crate::theme::DRAWER_BACKDROP()))
+                                .opacity(drawer_backdrop_alpha)
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                    this.left_overlay_open = false;
+                                    this.right_overlay_open = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .when(ov_left_w >= 0.5, |layer| {
+                            layer.child(
+                                div()
+                                    .id("left-sidebar-overlay-drawer")
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left_0()
+                                    .w(px(ov_left_w))
+                                    .overflow_hidden()
+                                    .opacity(0.25 + 0.75 * left_ov_alpha)
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        div()
+                                            .w(px(ov_left_inner))
+                                            .h_full()
+                                            .ml(px(-(ov_left_inner - ov_left_w).max(0.0)))
+                                            .flex()
+                                            .flex_col()
+                                            .child(self.render_left_chrome_slot_view(compact_panels, false, true, cx))
+                                            .child(self.render_left_sidebar_view(compact_panels, false, true, cx)),
+                                    ),
+                            )
+                        })
+                        .when(ov_right_w >= 0.5, |layer| {
+                            layer.child(
+                                div()
+                                    .id("right-sidebar-overlay-drawer")
+                                    .absolute()
+                                    .top(px(crate::theme::HEADER_HEIGHT))
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(ov_right_w))
+                                    .overflow_hidden()
+                                    .opacity(0.25 + 0.75 * right_ov_alpha)
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        div()
+                                            .w(px(ov_right_inner))
+                                            .h_full()
+                                            .child(self.render_right_sidebar_view(compact_panels, true, cx)),
+                                    ),
+                            )
+                        }),
+                )
+            })
             .when(modal_open, |root| {
                 root.child(
                     div()
@@ -3122,6 +3469,9 @@ impl Render for GlobalChatApp {
                                     | ActiveModal::ConfirmDisbandRoom
                                     | ActiveModal::Inbox
                                     | ActiveModal::ContextInspector
+                                    | ActiveModal::PromptLibrary
+                                    | ActiveModal::Documents
+                                    | ActiveModal::History
                             ),
                             |parent| parent.child(self.render_room_management_modals(vp_w, vp_h, cx)),
                         )

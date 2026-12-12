@@ -33,6 +33,12 @@ impl GlobalChatApp {
             }
             cx.notify();
         });
+        self._thread_sub = cx.subscribe_in(&self.thread_editor, window, |this, _, event, _, cx| {
+            if let Event::Submit = event {
+                this.submit_thread_reply(cx);
+            }
+            cx.notify();
+        });
     }
 
     pub fn command_items(&self) -> Vec<(String, String)> {
@@ -43,6 +49,12 @@ impl GlobalChatApp {
             ("Search this conversation".into(), "search".into()),
             ("Toggle navigation sidebar".into(), "left".into()),
             ("Toggle room context".into(), "right".into()),
+            ("Toggle compact message density".into(), "compact".into()),
+            ("Toggle Dark / Light theme".into(), "theme".into()),
+            ("Open Prompt Library".into(), "library".into()),
+            ("Open Workspace Documents".into(), "documents".into()),
+            ("Open Conversation History".into(), "history".into()),
+            ("Export conversation as Markdown".into(), "export".into()),
         ];
         items.extend(self.rooms.iter().map(|(name, _)| (format!("# {name}"), format!("room:{name}"))));
         items.extend(self.direct_messages.iter().map(|(name, _)| (format!("@ {name}"), format!("room:DM: {name}"))));
@@ -62,8 +74,31 @@ impl GlobalChatApp {
             "settings" => self.active_modal = ActiveModal::Settings,
             "inbox" => self.open_inbox_modal(cx),
             "search" => { self.search_active = true; self.active_input_field = ActiveInputField::SearchWorkspace; },
-            "left" => { self.left_sidebar_open = !self.left_sidebar_open; self.persist_ui_prefs(); },
-            "right" => { self.right_sidebar_open = !self.right_sidebar_open; self.persist_ui_prefs(); },
+            "left" => self.toggle_left_sidebar(cx),
+            "right" => self.toggle_right_sidebar(cx),
+            "compact" => {
+                self.density = if self.density == 0 { 1 } else { 0 };
+                self.persist_ui_prefs();
+                self.set_toast(if self.density == 0 { "Switched to Compact density" } else { "Switched to Comfortable density" });
+            }
+            "theme" => {
+                self.appearance = if crate::theme::is_dark() { Appearance::Light } else { Appearance::Dark };
+                crate::theme::apply_appearance(self.appearance, window.appearance());
+                self.persist_ui_prefs();
+                self.set_toast(if crate::theme::is_dark() { "Switched to Dark theme" } else { "Switched to Light theme" });
+            }
+            "library" => {
+                self.open_prompt_library(false, cx);
+            }
+            "documents" => {
+                self.open_documents_modal(cx);
+            }
+            "history" => {
+                self.open_history_modal(cx);
+            }
+            "export" => {
+                self.export_room_markdown(cx);
+            }
             _ => {}
         }}
         let fh = if self.search_active { self.search_editor.update(cx, |ed, cx| ed.set_text(self.search_query.clone(), cx)); self.search_editor.read(cx).focus_handle.clone() } else if self.active_modal != ActiveModal::None { self.focus_handle.clone() } else { self.composer_editor.read(cx).focus_handle.clone() };

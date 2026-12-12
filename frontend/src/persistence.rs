@@ -93,6 +93,8 @@ struct PersistedMessageMeta {
     pub tool_results_info: Vec<LocalToolResultRecord>,
     #[serde(default)]
     pub provider_metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub edited_at_ms: Option<i64>,
 }
 
 pub fn now_ms() -> i64 {
@@ -576,6 +578,7 @@ impl LocalDb {
                 is_muted: false,
                 is_pinned: false,
                 created_at_ms: ts,
+                ..Default::default()
             })?;
             conn.execute(
                 "INSERT OR IGNORE INTO rooms (id, title, room_kind, metadata_json, created_at_ms, updated_at_ms)
@@ -781,6 +784,7 @@ impl LocalDb {
             is_muted: false,
             is_pinned: false,
             created_at_ms: ts,
+            ..Default::default()
         })?;
         conn.execute(
             "INSERT INTO rooms (id, title, room_kind, metadata_json, created_at_ms, updated_at_ms)
@@ -890,6 +894,7 @@ impl LocalDb {
             tool_calls_info: msg.tool_calls_info.clone(),
             tool_results_info: msg.tool_results_info.clone(),
             provider_metadata: msg.provider_metadata.clone(),
+            edited_at_ms: msg.edited_at_ms,
         })?;
 
         let status = match msg.activity_state.as_deref() {
@@ -1200,6 +1205,7 @@ impl LocalDb {
                     tool_calls_info: meta.tool_calls_info,
                     tool_results_info: meta.tool_results_info,
                     provider_metadata: meta.provider_metadata,
+                    edited_at_ms: meta.edited_at_ms,
                 });
             }
             ws.channel_history.insert(title.clone(), msgs);
@@ -1724,6 +1730,7 @@ impl LocalDb {
             is_muted: false,
             is_pinned: false,
             created_at_ms: ts,
+            ..Default::default()
         };
         let meta_json = serde_json::to_string(&meta)?;
         tx.execute(
@@ -1969,6 +1976,19 @@ impl LocalDb {
         Ok(())
     }
 
+    pub fn rename_shared_context_item(&self, room_id: &str, att_id: &str, new_filename: &str) -> anyhow::Result<()> {
+        let trimmed = new_filename.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("Filename cannot be empty");
+        }
+        let conn = self.connect()?;
+        conn.execute(
+            "UPDATE shared_context_items SET filename = ?3 WHERE room_id = ?1 AND id = ?2",
+            params![room_id, att_id, trimmed],
+        )?;
+        Ok(())
+    }
+
     pub fn insert_inbox_item(&self, item: &InboxItem) -> anyhow::Result<()> {
         let conn = self.connect()?;
         let id = if item.id.is_empty() {
@@ -2113,15 +2133,37 @@ pub struct PersistedUiPrefs {
     #[serde(default)]
     pub appearance: crate::theme::Appearance,
     #[serde(default)]
+    pub theme_palette: crate::theme::ThemePalette,
+    #[serde(default)]
+    pub accent: crate::theme::AccentColor,
+    #[serde(default)]
     pub room_drafts: HashMap<String, String>,
     #[serde(default)]
     pub attachment_drafts: HashMap<String, Vec<ComposerAttachment>>,
+    #[serde(default)]
+    pub saved_prompts: Vec<crate::types::SavedPromptTemplate>,
+    #[serde(default)]
+    pub custom_chat_lists: Vec<crate::types::ChatListDef>,
+    #[serde(default)]
+    pub room_list_tags: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    pub archived_rooms: Vec<String>,
     #[serde(default)]
     pub reduced_motion: bool,
     #[serde(default)]
     pub spaces_collapsed: bool,
     #[serde(default)]
     pub dms_collapsed: bool,
+    #[serde(default)]
+    pub personal_collapsed: bool,
+    #[serde(default)]
+    pub people_collapsed: bool,
+    #[serde(default)]
+    pub roster_collapsed: bool,
+    #[serde(default)]
+    pub shared_context_collapsed: bool,
+    #[serde(default)]
+    pub shared_context_sort_mode: crate::types::SharedContextSort,
     #[serde(default = "default_density")]
     pub density: u32,
     #[serde(default = "default_left_width")]
@@ -2130,18 +2172,32 @@ pub struct PersistedUiPrefs {
     pub right_width: u32,
     #[serde(default = "default_true_pref")]
     pub left_sidebar_open: bool,
+    #[serde(default)]
+    pub left_sidebar_rail: bool,
     #[serde(default = "default_true_pref")]
     pub right_sidebar_open: bool,
+    #[serde(default)]
+    pub workspace_mode: crate::types::WorkspaceMode,
 }
 
 impl Default for PersistedUiPrefs {
     fn default() -> Self {
         Self {
             left_sidebar_open: true,
+            left_sidebar_rail: false,
             right_sidebar_open: true,
-            appearance: crate::theme::Appearance::System,
-            room_drafts: HashMap::new(), attachment_drafts: HashMap::new(), reduced_motion: false, density: 1,
-            spaces_collapsed: false, dms_collapsed: false,
+            workspace_mode: crate::types::WorkspaceMode::ChatRoom,
+            appearance: crate::theme::Appearance::Dark,
+            theme_palette: crate::theme::ThemePalette::MidnightViolet,
+            accent: crate::theme::AccentColor::Violet,
+            room_drafts: HashMap::new(), attachment_drafts: HashMap::new(), saved_prompts: Vec::new(),
+            custom_chat_lists: Vec::new(),
+            room_list_tags: HashMap::new(),
+            archived_rooms: Vec::new(),
+            reduced_motion: false, density: 1,
+            spaces_collapsed: false, dms_collapsed: false, personal_collapsed: false,
+            people_collapsed: false, roster_collapsed: false, shared_context_collapsed: false,
+            shared_context_sort_mode: crate::types::SharedContextSort::Newest,
             left_width: 240,
             right_width: 300,
         }

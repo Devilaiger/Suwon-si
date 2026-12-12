@@ -334,15 +334,37 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                 }).unwrap();
             }
 
-            for tab in [global_chat_frontend::types::RoomPanel::Runs,
+            for tab in [global_chat_frontend::types::RoomPanel::Thread,
+                        global_chat_frontend::types::RoomPanel::Runs,
                         global_chat_frontend::types::RoomPanel::Routes,
                         global_chat_frontend::types::RoomPanel::Models,
                         global_chat_frontend::types::RoomPanel::Roster] {
                 cx.update(|cx| {
-                    window.update(cx, |app, _, cx| { app.room_panel = tab; cx.notify(); }).unwrap();
+                    window.update(cx, |app, _, cx| {
+                        if tab == global_chat_frontend::types::RoomPanel::Thread {
+                            app.open_thread_for_message("msg-user-pill-gpui", cx);
+                        } else {
+                            app.room_panel = tab;
+                            cx.notify();
+                        }
+                    }).unwrap();
                     cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
                 }).unwrap();
             }
+            // Exercise inline message edit state & personal sidebar collapse draw
+            cx.update(|cx| {
+                window.update(cx, |app, _, cx| {
+                    app.personal_collapsed = true;
+                    app.begin_edit_message("msg-user-pill-gpui", cx);
+                }).unwrap();
+                cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                window.update(cx, |app, _, cx| {
+                    app.cancel_edit_message(cx);
+                    app.personal_collapsed = false;
+                    cx.notify();
+                }).unwrap();
+                cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+            }).unwrap();
 
             // Toggle Debug Off, update composer geometry/mention popup, and redraw across resize
             cx.update(|cx| {
@@ -396,7 +418,7 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                     .timer(std::time::Duration::from_millis(20))
                     .await;
 
-                let (add_center, aud_center, ws_center, hdr_part_center, scale, add_bounds) = cx
+                let (add_center, aud_center, ws_center, pal_center, scale, add_bounds, ws_bounds, shaped_sub_w) = cx
                     .update(|cx| {
                         window
                             .update(cx, |app, _, cx| {
@@ -406,24 +428,48 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                                 cx.notify();
                             })
                             .unwrap();
-                        cx.update_window(any_win, |_, window, cx| {
-                            let _ = window.draw(cx);
-                        })
-                        .unwrap();
-                        window
+                        let shaped_sub_w = cx
+                            .update_window(any_win, |_, window, cx| {
+                                let _ = window.draw(cx);
+                                let subtitle = "Humans + AI workspace";
+                                let run = gpui::TextRun {
+                                    len: subtitle.len(),
+                                    font: window.text_style().font(),
+                                    color: gpui::Hsla::default(),
+                                    background_color: None,
+                                    underline: None,
+                                    strikethrough: None,
+                                };
+                                window
+                                    .text_system()
+                                    .shape_text(subtitle.into(), px(12.0), &[run], None, None)
+                                    .ok()
+                                    .and_then(|lines| lines.first().map(|l| f32::from(l.width())))
+                                    .unwrap_or(999.0)
+                            })
+                            .unwrap();
+                        let (ac, auc, wsc, pc, sc, ab, wsb) = window
                             .update(cx, |app, window, _| {
                                 (
                                     app.add_btn_bounds.center(),
                                     app.audience_btn_bounds.center(),
                                     app.workspace_btn_bounds.center(),
-                                    app.header_participants_bounds.center(),
+                                    app.palette_btn_bounds.center(),
                                     window.scale_factor(),
                                     app.add_btn_bounds,
+                                    app.workspace_btn_bounds,
                                 )
                             })
-                            .unwrap()
+                            .unwrap();
+                        (ac, auc, wsc, pc, sc, ab, wsb, shaped_sub_w)
                     })
                     .unwrap();
+
+                let avail_sub_w = f32::from(ws_bounds.size.width) - 12.0;
+                assert!(
+                    shaped_sub_w <= avail_sub_w,
+                    "Workspace subtitle 'Humans + AI workspace' ({shaped_sub_w:.1}px) must fit without clipping in left header text area ({avail_sub_w:.1}px)"
+                );
 
                 assert!(
                     f32::from(add_bounds.size.width) > 2.0 && f32::from(add_bounds.size.height) > 2.0,
@@ -588,32 +634,6 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                 })
                 .unwrap();
 
-                click_win(cx, any_win, hwnd, to_lparam(hdr_part_center)).await;
-                cx.update(|cx| {
-                    window
-                        .update(cx, |app, _, _| {
-                            assert!(
-                                app.header_participants_open,
-                                "1st click on participants pill must open popover"
-                            );
-                        })
-                        .unwrap();
-                })
-                .unwrap();
-
-                click_win(cx, any_win, hwnd, to_lparam(hdr_part_center)).await;
-                cx.update(|cx| {
-                    window
-                        .update(cx, |app, _, _| {
-                            assert!(
-                                !app.header_participants_open,
-                                "2nd click on participants pill must close popover"
-                            );
-                        })
-                        .unwrap();
-                })
-                .unwrap();
-
                 click_win(cx, any_win, hwnd, to_lparam(add_center)).await;
                 cx.update(|cx| {
                     window
@@ -635,6 +655,186 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                                 !app.composer_add_menu_open,
                                 "clicking outside dropdown must close it"
                             );
+                        })
+                        .unwrap();
+                })
+                .unwrap();
+
+                click_win(cx, any_win, hwnd, to_lparam(pal_center)).await;
+                cx.update(|cx| {
+                    window
+                        .update(cx, |app, _, _| {
+                            assert!(
+                                app.palette_menu_open,
+                                "1st click on palette button must open popover"
+                            );
+                        })
+                        .unwrap();
+                })
+                .unwrap();
+
+                click_win(cx, any_win, hwnd, to_lparam(pal_center)).await;
+                cx.update(|cx| {
+                    window
+                        .update(cx, |app, _, _| {
+                            assert!(
+                                !app.palette_menu_open,
+                                "2nd click on palette button must close popover"
+                            );
+                        })
+                        .unwrap();
+                })
+                .unwrap();
+
+                // Verify Prompt Library, Documents, History modals and empty hero render cleanly
+                cx.update(|cx| {
+                    window
+                        .update(cx, |app, _, cx| {
+                            app.open_prompt_library(false, cx);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, _, cx| {
+                            assert_eq!(app.active_modal, global_chat_frontend::types::ActiveModal::PromptLibrary);
+                            app.open_documents_modal(cx);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, _, cx| {
+                            assert_eq!(app.active_modal, global_chat_frontend::types::ActiveModal::Documents);
+                            app.open_history_modal(cx);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            assert_eq!(app.active_modal, global_chat_frontend::types::ActiveModal::History);
+                            app.active_modal = global_chat_frontend::types::ActiveModal::None;
+                            app.messages.clear();
+                            app.workspace_menu_open = true;
+                            let _ = win;
+                            cx.notify();
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            app.set_workspace_mode(global_chat_frontend::types::WorkspaceMode::Harness, win, cx);
+                            assert_eq!(app.workspace_mode, global_chat_frontend::types::WorkspaceMode::Harness);
+                            assert!(!app.workspace_menu_open);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, _, cx| {
+                            let target = app.active_room.clone();
+                            app.switch_room(&target, cx);
+                            assert_eq!(app.workspace_mode, global_chat_frontend::types::WorkspaceMode::ChatRoom);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            app.set_workspace_mode(global_chat_frontend::types::WorkspaceMode::Harness, win, cx);
+                            assert_eq!(app.workspace_mode, global_chat_frontend::types::WorkspaceMode::Harness);
+                            app.set_workspace_mode(global_chat_frontend::types::WorkspaceMode::ChatRoom, win, cx);
+                            assert_eq!(app.workspace_mode, global_chat_frontend::types::WorkspaceMode::ChatRoom);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, _, cx| {
+                            app.toggle_left_sidebar(cx);
+                            assert!(!app.left_sidebar_open);
+                            app.toggle_right_sidebar(cx);
+                            assert!(!app.right_sidebar_open);
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, _, cx| {
+                            app.toggle_left_sidebar(cx);
+                            app.left_sidebar_rail = true;
+                            cx.notify();
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            app.left_sidebar_rail = false;
+                            app.toggle_right_sidebar(cx);
+                            assert!(app.left_sidebar_open && app.right_sidebar_open);
+                            win.resize(size(px(500.0), px(700.0)));
+                        })
+                        .unwrap();
+                })
+                .unwrap();
+
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(30))
+                    .await;
+
+                cx.update(|cx| {
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            if f32::from(win.viewport_size().width) <= 560.0 {
+                                assert!(!app.left_dockable);
+                                assert!(!app.right_dockable);
+                            }
+                            if !app.left_dockable {
+                                app.toggle_left_sidebar(cx);
+                                assert!(app.left_overlay_open);
+                                assert!(!app.right_overlay_open);
+                            }
+                        })
+                        .unwrap();
+                    cx.update_window(any_win, |_, window, cx| {
+                        let _ = window.draw(cx);
+                    })
+                    .unwrap();
+                    window
+                        .update(cx, |app, win, cx| {
+                            if !app.right_dockable {
+                                app.toggle_right_sidebar(cx);
+                                assert!(!app.left_overlay_open);
+                                assert!(app.right_overlay_open);
+                                app.toggle_right_sidebar(cx);
+                                assert!(!app.right_overlay_open);
+                            }
+                            win.resize(size(px(1280.0), px(820.0)));
                         })
                         .unwrap();
                 })

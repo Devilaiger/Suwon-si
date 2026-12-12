@@ -644,3 +644,87 @@ pub fn save_file_copy_native(_default_name: &str, _src_path: &Path) -> Result<Op
     Ok(None)
 }
 
+#[cfg(target_os = "windows")]
+pub fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+
+    unsafe {
+        let should_uninit = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let res = (|| -> Result<Option<PathBuf>, String> {
+            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)
+                .map_err(|e| format!("Failed to create folder dialog: {}", e))?;
+            dialog
+                .SetOptions(FOS_PICKFOLDERS)
+                .map_err(|e| format!("SetOptions failed: {}", e))?;
+            let _ = dialog.SetTitle(windows::core::w!("Upload Folder to Shared Context"));
+            if dialog.Show(None).is_err() {
+                return Ok(None);
+            }
+            let item = dialog.GetResult().map_err(|e| format!("GetResult: {}", e))?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| format!("GetDisplayName: {}", e))?;
+            let s = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0 as _));
+            Ok(s.map(PathBuf::from))
+        })();
+        if should_uninit {
+            CoUninitialize();
+        }
+        res
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+    Ok(None)
+}
+
+/// Recursively collects up to `max_files` regular files from dropped/picked file and folder paths.
+pub fn collect_supported_files_from_paths(paths: &[PathBuf], max_files: usize) -> Vec<PathBuf> {
+    fn walk_dir(dir: &Path, depth: usize, max_files: usize, out: &mut Vec<PathBuf>) {
+        if out.len() >= max_files || depth > 5 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= max_files {
+                break;
+            }
+            let p = entry.path();
+            if p.is_dir() {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !name.starts_with('.') && name != "node_modules" && name != "target" {
+                    walk_dir(&p, depth + 1, max_files, out);
+                }
+            } else if p.is_file() {
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if is_supported_extension(&ext).is_some() {
+                    out.push(p);
+                }
+            }
+        }
+    }
+
+    let mut collected = Vec::new();
+    for p in paths {
+        if collected.len() >= max_files {
+            break;
+        }
+        if p.is_dir() {
+            walk_dir(p, 0, max_files, &mut collected);
+        } else if p.is_file() {
+            collected.push(p.clone());
+        }
+    }
+    collected
+}
+

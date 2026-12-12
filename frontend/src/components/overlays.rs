@@ -15,8 +15,15 @@ impl GlobalChatApp {
             || self.audience_menu_open
             || self.emoji_picker_open
             || self.composer_add_menu_open;
-        let has_chrome_popover =
-            self.workspace_menu_open || self.header_participants_open || self.ai_card_menu_participant_id.is_some();
+        let has_chrome_popover = self.workspace_menu_open
+            || self.header_participants_open
+            || self.palette_menu_open
+            || self.ai_card_menu_participant_id.is_some()
+            || self.room_quick_menu_open
+            || self.person_menu_participant_id.is_some()
+            || self.sc_sort_menu_open
+            || self.sc_upload_menu_open
+            || self.shared_file_menu_id.is_some();
         let has_banner = self.room_created_banner.is_some() || self.toast_message.is_some();
 
         if !has_room_menu && !has_msg_menu && !has_react_picker && !has_composer_menu && !has_chrome_popover && !has_banner {
@@ -160,6 +167,68 @@ impl GlobalChatApp {
                                 this.toggle_room_pin(&r9, cx);
                             })))
                             .when(!is_default_room, |m| {
+                                let r_arch = r10.clone();
+                                let is_arch = self.archived_rooms.contains(&r_arch);
+                                m.child(menu_row("rcm-archive", if is_arch { "Unarchive Space" } else { "Archive Space" }, true, false, cx.listener(move |this, _, _, cx| {
+                                    this.toggle_room_archive(&r_arch, cx);
+                                })))
+                            })
+                            .child({
+                                let r_lists = room_title.clone();
+                                let tag_lists: Vec<ChatListDef> = self
+                                    .all_chat_lists()
+                                    .into_iter()
+                                    .filter(|l| l.id != "archived")
+                                    .collect();
+                                let assigned = self.room_list_tags.get(&r_lists).cloned().unwrap_or_default();
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(div().text_size(px(10.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(INK_MUTED())).child("LISTS"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .gap_1()
+                                            .children(tag_lists.into_iter().enumerate().map(|(li, lst)| {
+                                                let active = (lst.id == "favorites" && meta.is_pinned)
+                                                    || assigned.contains(&lst.id);
+                                                let r_tag = r_lists.clone();
+                                                let lid = lst.id.clone();
+                                                div()
+                                                    .id(("rcm-list-tag", li))
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_md()
+                                                    .border_1()
+                                                    .border_color(rgb(if active { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                                                    .bg(rgb(if active { ACCENT_SOFT_BG() } else { BG_SUBTLE() }))
+                                                    .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                    .child(div().size(px(7.0)).rounded(px(2.0)).bg(rgb(lst.color_hex)))
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(10.0))
+                                                            .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                                            .text_color(rgb(if active { ACCENT_INK() } else { INK_SECONDARY() }))
+                                                            .child(lst.name),
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.toggle_room_list_tag(&r_tag, &lid, cx);
+                                                    }))
+                                            })),
+                                    )
+                            })
+                            .child(menu_row("rcm-export", "Export Markdown", !self.messages.is_empty(), false, cx.listener(|this, _, _, cx| {
+                                this.export_room_markdown(cx);
+                            })))
+                            .when(!is_default_room, |m| {
                                 m.child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
                                     .child(menu_row("rcm-leave", "Leave Room", true, true, cx.listener(move |this, _, _, cx| {
                                         this.leave_or_disband_room(&r10, false, cx);
@@ -184,7 +253,29 @@ impl GlobalChatApp {
                 let t_rep = msg.text.clone();
                 let t_copy = msg.text.clone();
                 let mid_react = msg.id.clone();
-                let placement = compute_point_menu_placement(self.overlay_anchor, 166.0, 140.0, vp, false, 8.0);
+                let mid_thread = msg.id.clone();
+                let mid_edit = msg.id.clone();
+                let mid_regen = msg.id.clone();
+                let is_self_human = crate::components::messages::is_self_chat_sender(&self.participants, &msg);
+                let is_in_flight = matches!(
+                    msg.activity_state.as_deref(),
+                    Some(
+                        "Thinking"
+                            | "Searching"
+                            | "Processing"
+                            | "Generating"
+                            | "Queued"
+                            | "CheckingCapabilities"
+                            | "PreparingAttachment"
+                            | "Uploading"
+                            | "AttachmentAccepted"
+                    )
+                );
+                let can_regenerate = msg.sender_type != "HUMAN"
+                    && msg.sender_type != "SYSTEM"
+                    && !is_in_flight
+                    && msg.retry_meta.is_some();
+                let placement = compute_point_menu_placement(self.overlay_anchor, 178.0, 210.0, vp, false, 8.0);
 
                 overlay_root = overlay_root.child(
                     anchored()
@@ -216,12 +307,32 @@ impl GlobalChatApp {
                                     window.focus(&fh);
                                     cx.notify();
                                 })))
+                                .child(menu_row("mctx-thread", "💬 Open Thread", true, false, cx.listener(move |this, _, window, cx| {
+                                    this.active_msg_menu = None;
+                                    this.open_thread_for_message(&mid_thread, cx);
+                                    let fh = this.thread_editor.read(cx).focus_handle.clone();
+                                    window.focus(&fh);
+                                })))
                                 .child(menu_row("mctx-copy", "❐ Copy Text", true, false, cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(t_copy.clone()));
                                     this.active_msg_menu = None;
                                     this.set_toast("Copied text to clipboard");
                                     cx.notify();
                                 })))
+                                .when(is_self_human, |m| {
+                                    m.child(menu_row("mctx-edit", "✎ Edit Message", true, false, cx.listener(move |this, _, window, cx| {
+                                        this.active_msg_menu = None;
+                                        this.begin_edit_message(&mid_edit, cx);
+                                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                        window.focus(&fh);
+                                    })))
+                                })
+                                .when(can_regenerate, |m| {
+                                    m.child(menu_row("mctx-regen", "↻ Regenerate", true, false, cx.listener(move |this, _, _, cx| {
+                                        this.active_msg_menu = None;
+                                        this.retry_or_continue_ai_message(&mid_regen, false, false, false, false, cx);
+                                    })))
+                                })
                                 .child(menu_row("mctx-react", "☺ React 👍", true, false, cx.listener(move |this, _, _, cx| {
                                     this.toggle_message_reaction(&mid_react, "👍", cx);
                                 }))),
@@ -626,12 +737,16 @@ impl GlobalChatApp {
                             .children(room_ais.into_iter().enumerate().map(|(idx, p)| {
                                 let pid = p.id.clone();
                                 let checked = !is_everyone && self.selected_recipient_ids.contains(&pid);
+                                let live = crate::components::sidebar::agent_live_state(&p, &self.messages);
+                                let status_dot = live.dot_color();
+                                let status_label = live.label();
                                 div()
                                     .id(("deferred-aud-m", idx))
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap_2()
                                     .px_2()
                                     .py_1p5()
                                     .rounded_lg()
@@ -643,11 +758,25 @@ impl GlobalChatApp {
                                             .flex()
                                             .items_center()
                                             .gap_1p5()
-                                            .child(div().text_xs().text_color(rgb(STATUS_READY_INK())).child("✦"))
-                                            .child(div().text_xs().font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(crate::theme::INK_PRIMARY())).child(p.display_name))
-                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_SUBTLE())).child(p.handle)),
+                                            .min_w(px(0.0))
+                                            .child(div().size(px(7.0)).rounded_full().flex_shrink_0().bg(rgb(status_dot)))
+                                            .child(div().text_xs().font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(crate::theme::INK_PRIMARY())).truncate().child(p.display_name))
+                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_SUBTLE())).truncate().child(p.handle)),
                                     )
-                                    .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(ACCENT_INK())).child(if checked { "✓" } else { "" }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .flex_shrink_0()
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.0))
+                                                    .text_color(if matches!(live, crate::components::sidebar::AgentLiveState::Thinking | crate::components::sidebar::AgentLiveState::Responding) { rgb(ACCENT_INK()) } else { rgb(INK_MUTED()) })
+                                                    .child(status_label),
+                                            )
+                                            .when(checked, |el| el.child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(ACCENT_INK())).child("✓"))),
+                                    )
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.toggle_recipient_id(&pid, cx);
                                         let fh = this.composer_editor.read(cx).focus_handle.clone();
@@ -724,7 +853,7 @@ impl GlobalChatApp {
             } else {
                 composer_fallback
             };
-            let placement = compute_popup_placement(trigger_bounds, 236.0, 220.0, vp, true, 8.0);
+            let placement = compute_popup_placement(trigger_bounds, 248.0, 340.0, vp, true, 8.0);
             let pending_sched_count = self
                 .scheduled_messages
                 .iter()
@@ -805,6 +934,51 @@ impl GlobalChatApp {
                                     this.composer_add_menu_open = false;
                                     this.open_schedule_modal(false, cx);
                                 }),
+                            ))
+                            .child(div().my_1().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
+                            .child(div().px_2().py_0p5().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(INK_MUTED())).child("QUICK PRESETS"))
+                            .child(composer_action_row(
+                                "btn-preset-compare",
+                                "sparkles",
+                                "Compare approaches",
+                                cx.listener(|this, _, window, cx| {
+                                    this.composer_add_menu_open = false;
+                                    this.apply_starter_prompt("Compare two practical approaches for this task and highlight tradeoffs.", cx);
+                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                    window.focus(&fh);
+                                }),
+                            ))
+                            .child(composer_action_row(
+                                "btn-preset-review",
+                                "sparkles",
+                                "Code review & edge cases",
+                                cx.listener(|this, _, window, cx| {
+                                    this.composer_add_menu_open = false;
+                                    this.apply_starter_prompt("Review this code for bugs, security risks, and simpler structure.", cx);
+                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                    window.focus(&fh);
+                                }),
+                            ))
+                            .child(composer_action_row(
+                                "btn-preset-summarize",
+                                "sparkles",
+                                "Summarize discussion",
+                                cx.listener(|this, _, window, cx| {
+                                    this.composer_add_menu_open = false;
+                                    this.apply_starter_prompt("Summarize our discussion so far and list the concrete next actions.", cx);
+                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                    window.focus(&fh);
+                                }),
+                            ))
+                            .child(div().my_1().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
+                            .child(composer_action_row(
+                                "btn-open-prompt-library",
+                                "book",
+                                "Prompt library...",
+                                cx.listener(|this, _, window, cx| {
+                                    this.open_prompt_library(false, cx);
+                                    window.focus(&this.focus_handle);
+                                }),
                             )),
                         "anim-composer-add-menu",
                         reduced,
@@ -812,7 +986,7 @@ impl GlobalChatApp {
             );
         }
 
-        // 7. Workspace Switcher Popover
+        // 7. Workspace Switcher Popover (Harness / Chat room)
         if self.workspace_menu_open {
             let ws_bounds = if valid_bounds(self.workspace_btn_bounds) {
                 self.workspace_btn_bounds
@@ -822,9 +996,8 @@ impl GlobalChatApp {
                     size: size(px(210.0), px(40.0)),
                 }
             };
-            let placement = compute_popup_placement(ws_bounds, 226.0, 220.0, vp, false, 8.0);
-            let rooms_preview: Vec<String> = self.rooms.iter().take(4).map(|(r, _)| r.clone()).collect();
-            let rm_flag = self.reduced_motion;
+            let placement = compute_popup_placement(ws_bounds, 196.0, 100.0, vp, false, 8.0);
+            let cur_mode = self.workspace_mode;
 
             overlay_root = overlay_root.child(
                 anchored()
@@ -846,42 +1019,24 @@ impl GlobalChatApp {
                             .flex()
                             .flex_col()
                             .gap_0p5()
-                            .child(div().px_2().py_1().text_xs().font_weight(FontWeight::BOLD).text_color(rgb(INK_MUTED())).child(format!("Workspace: {}", self.current_workspace)))
-                            .children(rooms_preview.into_iter().enumerate().map(|(i, r_nm)| {
-                                let r_go = r_nm.clone();
-                                div()
-                                    .id(("ws-room-jump", i))
-                                    .cursor_pointer()
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_lg()
-                                    .hover(|s| s.bg(rgb(BG_SUBTLE())))
-                                    .text_xs()
-                                    .text_color(rgb(INK_BODY()))
-                                    .truncate()
-                                    .child(format!("# {}", r_nm))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.workspace_menu_open = false;
-                                        this.switch_room(&r_go, cx);
-                                    }))
-                            }))
-                            .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
-                            .child(menu_row("ws-new-room", "+ Create New Space", true, false, cx.listener(|this, _, window, cx| {
-                                this.workspace_menu_open = false;
-                                this.open_create_room_modal(cx);
-                                window.focus(&this.focus_handle);
-                            })))
-                            .child(menu_row("ws-settings", "⚙ Workspace Settings", true, false, cx.listener(|this, _, _, cx| {
-                                this.workspace_menu_open = false;
-                                this.active_modal = ActiveModal::Settings;
-                                cx.notify();
-                            })))
-                            .child(menu_row("ws-motion", if rm_flag { "Motion: Reduced (Enable)" } else { "Motion: Smooth (Reduce)" }, true, false, cx.listener(|this, _, _, cx| {
-                                this.reduced_motion = !this.reduced_motion;
-                                                    this.persist_ui_prefs();
-                                this.workspace_menu_open = false;
-                                cx.notify();
-                            }))),
+                            .child(workspace_mode_row(
+                                "ws-mode-harness",
+                                "layers",
+                                "Harness",
+                                cur_mode == WorkspaceMode::Harness,
+                                cx.listener(|this, _, window, cx| {
+                                    this.set_workspace_mode(WorkspaceMode::Harness, window, cx);
+                                }),
+                            ))
+                            .child(workspace_mode_row(
+                                "ws-mode-chat-room",
+                                "thread",
+                                "Chat room",
+                                cur_mode == WorkspaceMode::ChatRoom,
+                                cx.listener(|this, _, window, cx| {
+                                    this.set_workspace_mode(WorkspaceMode::ChatRoom, window, cx);
+                                }),
+                            )),
                         "anim-ws-menu",
                         reduced,
                     )),
@@ -1008,6 +1163,229 @@ impl GlobalChatApp {
             );
         }
 
+        // 8b. Quick Theme, Accent & Density Studio Popover
+        if self.palette_menu_open {
+            let p_bounds = if valid_bounds(self.palette_btn_bounds) {
+                self.palette_btn_bounds
+            } else {
+                Bounds {
+                    origin: self.overlay_anchor,
+                    size: size(px(28.0), px(28.0)),
+                }
+            };
+            let placement = compute_popup_placement(p_bounds, 288.0, 420.0, vp, false, 8.0);
+            overlay_root = overlay_root.child(
+                anchored()
+                    .position(placement.position)
+                    .anchor(placement.anchor)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(with_subtle_popup_entrance(
+                        div()
+                            .id("deferred-palette-menu")
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .w(placement.max_width)
+                            .bg(rgb(BG_ELEVATED()))
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(rgb(BORDER_SUBTLE()))
+                            .shadow_xl()
+                            .p_2p5()
+                            .flex()
+                            .flex_col()
+                            .gap_2p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(section_label("PALETTE"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .children(ThemePalette::ALL.into_iter().map(|pal| {
+                                                let (bg_m, sb, el, acc) = pal.swatches();
+                                                let active = self.theme_palette == pal
+                                                    && matches!(self.appearance, Appearance::Dark | Appearance::System);
+                                                div()
+                                                    .id(SharedString::from(format!("pal-studio-{}", pal.label())))
+                                                    .cursor_pointer()
+                                                    .px_2()
+                                                    .py_1p5()
+                                                    .rounded_lg()
+                                                    .border_1()
+                                                    .border_color(rgb(if active { ACCENT_PRIMARY() } else { BORDER_HAIRLINE() }))
+                                                    .bg(rgb(if active { BG_ACTIVE_ROW() } else { BG_CARD_SUBTLE() }))
+                                                    .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                                            .text_color(rgb(if active { ACCENT_INK() } else { INK_PRIMARY() }))
+                                                            .child(pal.label()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap_1()
+                                                            .child(div().size(px(8.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(bg_m)))
+                                                            .child(div().size(px(8.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(sb)))
+                                                            .child(div().size(px(8.0)).rounded_full().border_1().border_color(rgb(BORDER_DEFAULT())).bg(rgb(el)))
+                                                            .child(div().size(px(9.0)).rounded_full().bg(rgb(acc))),
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.theme_palette = pal;
+                                                        this.appearance = Appearance::Dark;
+                                                        this.accent = pal.default_accent();
+                                                        apply_theme_palette(pal);
+                                                        apply_appearance(Appearance::Dark, window.appearance());
+                                                        apply_accent(this.accent);
+                                                        this.persist_ui_prefs();
+                                                        window.refresh();
+                                                        cx.notify();
+                                                    }))
+                                            })),
+                                    ),
+                            )
+                            .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(section_label("MODE"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .gap_1()
+                                            .children([
+                                                (Appearance::Dark, "Dark"),
+                                                (Appearance::Light, "Light"),
+                                                (Appearance::Midnight, "Midnight"),
+                                                (Appearance::HighContrast, "Contrast"),
+                                                (Appearance::System, "System"),
+                                            ].into_iter().map(|(mode, label)| {
+                                                let active = self.appearance == mode;
+                                                div()
+                                                    .id(SharedString::from(format!("pal-theme-{label}")))
+                                                    .cursor_pointer()
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .border_1()
+                                                    .border_color(rgb(if active { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                                                    .bg(rgb(if active { ACCENT_SOFT_BG() } else { BG_SUBTLE() }))
+                                                    .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                    .text_xs()
+                                                    .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                                    .text_color(rgb(if active { ACCENT_INK() } else { INK_SECONDARY() }))
+                                                    .child(label)
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.appearance = mode;
+                                                        apply_appearance(mode, window.appearance());
+                                                        this.persist_ui_prefs();
+                                                        window.refresh();
+                                                        cx.notify();
+                                                    }))
+                                            })),
+                                    ),
+                            )
+                            .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(section_label("ACCENT"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .gap_1p5()
+                                            .children(AccentColor::ALL.into_iter().map(|acc| {
+                                                let active = self.accent == acc;
+                                                div()
+                                                    .id(SharedString::from(format!("pal-accent-{}", acc.label())))
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .border_1()
+                                                    .border_color(rgb(if active { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                                                    .bg(rgb(if active { ACCENT_SOFT_BG() } else { BG_CARD_SUBTLE() }))
+                                                    .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                    .child(div().size(px(9.0)).rounded_full().bg(rgb(acc.swatch_hex())))
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                                            .text_color(rgb(if active { ACCENT_INK() } else { INK_SECONDARY() }))
+                                                            .child(acc.label()),
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.accent = acc;
+                                                        apply_accent(acc);
+                                                        this.persist_ui_prefs();
+                                                        window.refresh();
+                                                        cx.notify();
+                                                    }))
+                                            })),
+                                    ),
+                            )
+                            .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(section_label("DENSITY"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap_1()
+                                            .children(["Compact", "Comfortable", "Spacious"].into_iter().enumerate().map(|(i, label)| {
+                                                let active = self.density == i as u32;
+                                                div()
+                                                    .id(("pal-density", i))
+                                                    .flex_1()
+                                                    .cursor_pointer()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .border_1()
+                                                    .border_color(rgb(if active { ACCENT_SOFT_BORDER() } else { BORDER_HAIRLINE() }))
+                                                    .bg(rgb(if active { ACCENT_SOFT_BG() } else { BG_SUBTLE() }))
+                                                    .hover(|s| s.bg(rgb(BG_HOVER())))
+                                                    .flex()
+                                                    .justify_center()
+                                                    .text_xs()
+                                                    .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                                    .text_color(rgb(if active { ACCENT_INK() } else { INK_SECONDARY() }))
+                                                    .child(label)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.density = i as u32;
+                                                        this.persist_ui_prefs();
+                                                        cx.notify();
+                                                    }))
+                                            })),
+                                    ),
+                            ),
+                        "anim-palette-menu",
+                        reduced,
+                    )),
+            );
+        }
+
         // 9. AI Teammate Card Context Menu
         if let Some(pid_target) = self.ai_card_menu_participant_id.clone() {
             if let Some(p) = self.participants.iter().find(|x| x.id == pid_target).cloned() {
@@ -1047,13 +1425,49 @@ impl GlobalChatApp {
                                 .flex_col()
                                 .gap_0p5()
                                 .child(div().px_2().py_1().text_xs().font_weight(FontWeight::BOLD).text_color(rgb(INK_MUTED())).truncate().child(p.display_name.clone()))
-                                .child(menu_row("aicm-mention", "@ Mention in composer", true, false, cx.listener(move |this, _, window, cx| {
-                                    this.ai_card_menu_participant_id = None;
-                                    this.add_or_select_recipient(&pid_mention, false, cx);
-                                    let fh = this.composer_editor.read(cx).focus_handle.clone();
-                                    window.focus(&fh);
-                                    cx.notify();
-                                })))
+                                .child({
+                                    let cfg = self.agent_config_for(&p.id);
+                                    let pid_en = p.id.clone();
+                                    let pid_def = p.id.clone();
+                                    let pid_up = p.id.clone();
+                                    let pid_dn = p.id.clone();
+                                    let pid_cfg = p.id.clone();
+                                    let pid_retry = p.id.clone();
+                                    let pid_ctx_tog = p.id.clone();
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(menu_row("aicm-mention", "@ Mention in composer", true, false, cx.listener(move |this, _, window, cx| {
+                                            this.ai_card_menu_participant_id = None;
+                                            this.add_or_select_recipient(&pid_mention, false, cx);
+                                            let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                            window.focus(&fh);
+                                            cx.notify();
+                                        })))
+                                        .child(menu_row("aicm-toggle-en", if cfg.enabled { "Pause Agent in Room" } else { "Enable Agent in Room" }, true, false, cx.listener(move |this, _, _, cx| {
+                                            this.toggle_agent_enabled(&pid_en, cx);
+                                        })))
+                                        .child(menu_row("aicm-set-def", if cfg.is_default { "Unset Default Agent" } else { "Set as Default Agent" }, true, false, cx.listener(move |this, _, _, cx| {
+                                            this.set_default_agent(&pid_def, cx);
+                                        })))
+                                        .child(menu_row("aicm-cfg", "Configure Model, Prompt & Task...", true, false, cx.listener(move |this, _, _, cx| {
+                                            this.open_agent_config_modal(&pid_cfg, cx);
+                                        })))
+                                        .child(menu_row("aicm-ctx-acl", if cfg.shared_context_access { "Restrict Shared Context Access" } else { "Allow Shared Context Access" }, true, false, cx.listener(move |this, _, _, cx| {
+                                            this.ai_card_menu_participant_id = None;
+                                            this.toggle_agent_context_access(&pid_ctx_tog, cx);
+                                        })))
+                                        .child(menu_row("aicm-prio-up", "Move Up Priority (↑)", true, false, cx.listener(move |this, _, _, cx| {
+                                            this.move_agent_priority(&pid_up, true, cx);
+                                        })))
+                                        .child(menu_row("aicm-prio-dn", "Move Down Priority (↓)", true, false, cx.listener(move |this, _, _, cx| {
+                                            this.move_agent_priority(&pid_dn, false, cx);
+                                        })))
+                                        .child(menu_row("aicm-retry", "Retry Connection", true, false, cx.listener(move |this, _, _, cx| {
+                                            this.retry_agent_connection(&pid_retry, cx);
+                                        })))
+                                })
                                 .child(menu_row("aicm-inspector", if prov_opt.is_some() { "Inspect Thread Context" } else { "Inspect Rolling Memory" }, true, false, cx.listener(move |this, _, _, cx| {
                                     this.ai_card_menu_participant_id = None;
                                     this.open_context_inspector(&cur_rid, &pid_ctx, &pname_ctx, cx);
@@ -1064,7 +1478,7 @@ impl GlobalChatApp {
                                     this.set_toast(format!("Copied {}", p_handle));
                                     cx.notify();
                                 })))
-                                .child(menu_row("aicm-configure", "Configure Teammates...", true, false, cx.listener(move |this, _, _, cx| {
+                                .child(menu_row("aicm-configure", "Manage All Teammates...", true, false, cx.listener(move |this, _, _, cx| {
                                     this.ai_card_menu_participant_id = None;
                                     this.open_manage_ai_teammates_modal(&cur_room_title, cx);
                                 })))
@@ -1147,23 +1561,350 @@ impl GlobalChatApp {
                                         })))
                                 })
                                 .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
-                                .child(menu_row("aicm-remove", "Remove from room", true, true, cx.listener(move |this, _, _, cx| {
+                                .child(menu_row("aicm-remove", "Remove from room...", true, true, cx.listener(move |this, _, _, cx| {
                                     this.ai_card_menu_participant_id = None;
-                                    let notice = UiMessage {
-                                        id: format!("sys-rm-{}", crate::time::uuid_simple()),
-                                        sender: "System".into(),
-                                        sender_type: "SYSTEM".into(),
-                                        badge: "SYSTEM".into(),
-                                        role_subtitle: "Room Roster".into(),
-                                        text: format!("Removed {} from #{}.", p_remove.display_name, this.active_room),
-                                        timestamp: crate::time::current_timestamp(),
-                                        ..Default::default()
-                                    };
-                                    this.remove_and_persist_participant(&p_remove, Some(notice));
-                                    this.set_toast(format!("Removed {} from room", p_remove.display_name));
-                                    cx.notify();
+                                    this.request_destructive_confirmation(
+                                        PendingDestructiveAction::RemoveAgent { participant: p_remove.clone() },
+                                        cx,
+                                    );
                                 }))),
                             "anim-ai-card-menu",
+                            reduced,
+                        )),
+                );
+            }
+        }
+
+        // 9b. Room Quick Actions Popover
+        if self.room_quick_menu_open {
+            let placement = compute_point_menu_placement(self.overlay_anchor, 224.0, 260.0, vp, false, 8.0);
+            let cur_room = self.active_room.clone();
+            overlay_root = overlay_root.child(
+                anchored()
+                    .position(placement.position)
+                    .anchor(placement.anchor)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(with_subtle_popup_entrance(
+                        div()
+                            .id("deferred-room-quick-menu")
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .w(placement.max_width)
+                            .bg(rgb(BG_CANVAS()))
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(rgb(BORDER_SUBTLE()))
+                            .shadow_xl()
+                            .p_1p5()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(div().px_2().py_1().text_xs().font_weight(FontWeight::BOLD).text_color(rgb(INK_MUTED())).child("Quick Actions"))
+                            .child(menu_row("rqa-add-ai", "Add AI Agent", true, false, cx.listener(|this, _, window, cx| {
+                                this.room_quick_menu_open = false;
+                                this.active_modal = ActiveModal::Invite;
+                                this.invite_step = InviteStep::AiTeammate;
+                                window.focus(&this.focus_handle);
+                                cx.notify();
+                            })))
+                            .child(menu_row("rqa-invite-human", "Invite Member", true, false, cx.listener(|this, _, window, cx| {
+                                this.room_quick_menu_open = false;
+                                this.active_modal = ActiveModal::Invite;
+                                this.invite_step = InviteStep::HumanTeammate;
+                                window.focus(&this.focus_handle);
+                                cx.notify();
+                            })))
+                            .child(menu_row("rqa-upload-files", "Upload Context Files...", true, false, cx.listener(|this, _, _, cx| {
+                                this.room_quick_menu_open = false;
+                                this.add_direct_shared_context_files(cx);
+                            })))
+                            .child(menu_row("rqa-upload-folder", "Upload Context Folder...", true, false, cx.listener(|this, _, _, cx| {
+                                this.room_quick_menu_open = false;
+                                this.add_folder_shared_context(cx);
+                            })))
+                            .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
+                            .child(menu_row("rqa-config-room", "Configure Room...", true, false, cx.listener(move |this, _, _, cx| {
+                                this.room_quick_menu_open = false;
+                                this.open_edit_room_modal(&cur_room, false, cx);
+                            })))
+                            .child(menu_row("rqa-perms", "Manage Permissions...", true, false, cx.listener(|this, _, _, cx| {
+                                this.room_quick_menu_open = false;
+                                this.active_modal = ActiveModal::RoomPermissions;
+                                cx.notify();
+                            })))
+                            .child(menu_row("rqa-export-md", "Export Room Markdown", true, false, cx.listener(|this, _, _, cx| {
+                                this.room_quick_menu_open = false;
+                                this.export_room_markdown(cx);
+                            })))
+                            .child(menu_row("rqa-export-json", "Export Room JSON", true, false, cx.listener(|this, _, _, cx| {
+                                this.export_room_json_bundle(cx);
+                            }))),
+                        "anim-room-quick-menu",
+                        reduced,
+                    )),
+            );
+        }
+
+        // 9c. Person Member Dropdown Menu
+        if let Some(pid_person) = self.person_menu_participant_id.clone() {
+            if let Some(hp) = self.participants.iter().find(|p| p.id == pid_person).cloned() {
+                let placement = compute_point_menu_placement(self.overlay_anchor, 200.0, 260.0, vp, false, 8.0);
+                let is_self = crate::persistence::is_self_participant(&hp);
+                let cur_role = self.member_role_for(&hp.id, is_self);
+                let hp_dm = hp.clone();
+                let hp_rm = hp.clone();
+                overlay_root = overlay_root.child(
+                    anchored()
+                        .position(placement.position)
+                        .anchor(placement.anchor)
+                        .snap_to_window_with_margin(px(8.0))
+                        .child(with_subtle_popup_entrance(
+                            div()
+                                .id("deferred-person-menu")
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .w(placement.max_width)
+                                .bg(rgb(BG_CANVAS()))
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(rgb(BORDER_SUBTLE()))
+                                .shadow_xl()
+                                .p_1p5()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(div().px_2().py_1().text_xs().font_weight(FontWeight::BOLD).text_color(rgb(INK_MUTED())).truncate().child(hp.display_name.clone()))
+                                .when(!is_self, |m| {
+                                    m.child(menu_row("pm-dm", "Open Direct Message", true, false, cx.listener(move |this, _, _, cx| {
+                                        this.person_menu_participant_id = None;
+                                        this.open_or_resume_dm(&hp_dm, cx);
+                                    })))
+                                })
+                                .child(div().px_2().pt_1().text_size(px(10.0)).text_color(rgb(INK_SUBTLE())).child("Assign Role"))
+                                .children(MemberRole::ALL.into_iter().enumerate().map(|(ri, role)| {
+                                    let pid_r = hp.id.clone();
+                                    let lbl = if cur_role == role {
+                                        format!("✓ {}", role.label())
+                                    } else {
+                                        format!("  {}", role.label())
+                                    };
+                                    let id_str: &'static str = match ri {
+                                        0 => "pm-role-0",
+                                        1 => "pm-role-1",
+                                        2 => "pm-role-2",
+                                        _ => "pm-role-3",
+                                    };
+                                    menu_row(id_str, &lbl, true, false, cx.listener(move |this, _, _, cx| {
+                                        this.set_member_role(&pid_r, role, cx);
+                                    }))
+                                }))
+                                .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
+                                .child(menu_row("pm-perms", "Manage Permissions...", true, false, cx.listener(|this, _, _, cx| {
+                                    this.person_menu_participant_id = None;
+                                    this.active_modal = ActiveModal::RoomPermissions;
+                                    cx.notify();
+                                })))
+                                .when(!is_self, |m| {
+                                    m.child(menu_row("pm-remove", "Remove Member...", true, true, cx.listener(move |this, _, _, cx| {
+                                        this.person_menu_participant_id = None;
+                                        this.request_destructive_confirmation(
+                                            PendingDestructiveAction::RemoveMember { participant: hp_rm.clone() },
+                                            cx,
+                                        );
+                                    })))
+                                }),
+                            "anim-person-menu",
+                            reduced,
+                        )),
+                );
+            }
+        }
+
+        // 9d. Shared Context Sort Popover
+        if self.sc_sort_menu_open {
+            let placement = compute_point_menu_placement(self.overlay_anchor, 160.0, 160.0, vp, false, 8.0);
+            overlay_root = overlay_root.child(
+                anchored()
+                    .position(placement.position)
+                    .anchor(placement.anchor)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(with_subtle_popup_entrance(
+                        div()
+                            .id("deferred-sc-sort-menu")
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .w(placement.max_width)
+                            .bg(rgb(BG_CANVAS()))
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(rgb(BORDER_SUBTLE()))
+                            .shadow_xl()
+                            .p_1p5()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .children(SharedContextSort::ALL.into_iter().enumerate().map(|(si, s)| {
+                                let active = self.shared_context_sort_mode == s;
+                                let lbl = if active { format!("✓ {}", s.label()) } else { format!("  {}", s.label()) };
+                                let id_str: &'static str = match si {
+                                    0 => "sc-sort-0",
+                                    1 => "sc-sort-1",
+                                    2 => "sc-sort-2",
+                                    _ => "sc-sort-3",
+                                };
+                                menu_row(id_str, &lbl, true, false, cx.listener(move |this, _, _, cx| {
+                                    this.shared_context_sort_mode = s;
+                                    this.shared_context_sort_desc = s == SharedContextSort::Newest;
+                                    this.sc_sort_menu_open = false;
+                                    this.persist_ui_prefs();
+                                    cx.notify();
+                                }))
+                            })),
+                        "anim-sc-sort",
+                        reduced,
+                    )),
+            );
+        }
+
+        // 9e. Shared Context Upload Popover (Files vs Folder)
+        if self.sc_upload_menu_open {
+            let placement = compute_point_menu_placement(self.overlay_anchor, 176.0, 110.0, vp, false, 8.0);
+            overlay_root = overlay_root.child(
+                anchored()
+                    .position(placement.position)
+                    .anchor(placement.anchor)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(with_subtle_popup_entrance(
+                        div()
+                            .id("deferred-sc-upload-menu")
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .w(placement.max_width)
+                            .bg(rgb(BG_CANVAS()))
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(rgb(BORDER_SUBTLE()))
+                            .shadow_xl()
+                            .p_1p5()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(menu_row("sc-up-files", "Upload Files...", true, false, cx.listener(|this, _, _, cx| {
+                                this.sc_upload_menu_open = false;
+                                this.add_direct_shared_context_files(cx);
+                            })))
+                            .child(menu_row("sc-up-folder", "Upload Folder...", true, false, cx.listener(|this, _, _, cx| {
+                                this.add_folder_shared_context(cx);
+                            }))),
+                        "anim-sc-upload",
+                        reduced,
+                    )),
+            );
+        }
+
+        // 9f. Shared Context File Action & Agent Access Popover
+        if let Some(fid) = self.shared_file_menu_id.clone() {
+            if let Some(file) = self.shared_files.iter().find(|f| f.id == fid).cloned() {
+                let placement = compute_point_menu_placement(self.overlay_anchor, 220.0, 320.0, vp, false, 8.0);
+                let meta = self.active_room_metadata();
+                let is_excluded = meta.excluded_context_file_ids.iter().any(|x| x == &fid);
+                let file_acl = meta.file_allowed_agents.get(&fid).cloned();
+                let room_ais: Vec<UiParticipant> = self
+                    .participants
+                    .iter()
+                    .filter(|p| p.principal_type != "HUMAN" && p.principal_type != "SYSTEM")
+                    .cloned()
+                    .collect();
+                let f_open = file.clone();
+                let f_dl = file.clone();
+                let fid_pin = fid.clone();
+                let fid_ctx = fid.clone();
+                let fid_ren = fid.clone();
+                let fid_rm = fid.clone();
+                let fname_rm = file.filename.clone();
+
+                overlay_root = overlay_root.child(
+                    anchored()
+                        .position(placement.position)
+                        .anchor(placement.anchor)
+                        .snap_to_window_with_margin(px(8.0))
+                        .child(with_subtle_popup_entrance(
+                            div()
+                                .id("deferred-sc-file-menu")
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .w(placement.max_width)
+                                .max_h(placement.max_height)
+                                .overflow_y_scroll()
+                                .bg(rgb(BG_CANVAS()))
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(rgb(BORDER_SUBTLE()))
+                                .shadow_xl()
+                                .p_1p5()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(div().px_2().py_1().text_xs().font_weight(FontWeight::BOLD).text_color(rgb(INK_MUTED())).truncate().child(file.filename.clone()))
+                                .child(menu_row("scf-preview", "Preview File", true, false, cx.listener(move |this, _, _, cx| {
+                                    this.shared_file_menu_id = None;
+                                    this.open_file_viewer_shared(&f_open, cx);
+                                })))
+                                .child(menu_row("scf-rename", "Rename File...", true, false, cx.listener(move |this, _, _, cx| {
+                                    this.open_rename_shared_file(&fid_ren, cx);
+                                })))
+                                .child(menu_row("scf-ctx", if is_excluded { "Include in AI Context" } else { "Exclude from AI Context" }, true, false, cx.listener(move |this, _, _, cx| {
+                                    this.toggle_shared_file_context_inclusion(&fid_ctx, cx);
+                                })))
+                                .child(menu_row("scf-pin", if file.is_pinned { "Unpin File" } else { "Pin File" }, true, false, cx.listener(move |this, _, _, cx| {
+                                    this.shared_file_menu_id = None;
+                                    this.toggle_shared_file_pin(&fid_pin, cx);
+                                })))
+                                .child(menu_row("scf-dl", "Save Copy...", true, false, cx.listener(move |this, _, _, cx| {
+                                    this.shared_file_menu_id = None;
+                                    this.download_shared_file(&f_dl, cx);
+                                })))
+                                .when(!room_ais.is_empty(), |menu| {
+                                    menu.child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
+                                        .child(div().px_2().py_0p5().text_size(px(10.0)).text_color(rgb(INK_SUBTLE())).child("Agent File Access"))
+                                        .children(room_ais.into_iter().enumerate().map(|(ai_i, ai)| {
+                                            let allowed = file_acl
+                                                .as_ref()
+                                                .map(|list| list.is_empty() || list.iter().any(|x| x == &ai.id))
+                                                .unwrap_or(true);
+                                            let fid_acl = fid.clone();
+                                            let aid_acl = ai.id.clone();
+                                            div()
+                                                .id(("scf-acl-row", ai_i))
+                                                .cursor_pointer()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded_lg()
+                                                .hover(|s| s.bg(rgb(BG_SUBTLE())))
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .text_xs()
+                                                .text_color(if allowed { rgb(INK_PRIMARY()) } else { rgb(INK_MUTED()) })
+                                                .child(ai.display_name)
+                                                .child(if allowed { "✓" } else { "○" })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.toggle_file_agent_acl(&fid_acl, &aid_acl, cx);
+                                                }))
+                                        }))
+                                })
+                                .child(div().my_0p5().h(px(1.0)).bg(rgb(BORDER_HAIRLINE())))
+                                .child(menu_row("scf-rm", "Remove File...", true, true, cx.listener(move |this, _, _, cx| {
+                                    this.shared_file_menu_id = None;
+                                    this.request_destructive_confirmation(
+                                        PendingDestructiveAction::RemoveSharedFiles {
+                                            file_ids: vec![fid_rm.clone()],
+                                            summary: format!("Remove '{}' from #{} Shared Context?", fname_rm, this.active_room),
+                                        },
+                                        cx,
+                                    );
+                                }))),
+                            "anim-sc-file-menu",
                             reduced,
                         )),
                 );
@@ -1265,7 +2006,15 @@ impl GlobalChatApp {
                             .border_1()
                             .border_color(rgb(crate::theme::BORDER_TOAST(is_err)))
                             .shadow_xl()
-                            .child(div().text_xs().text_color(rgb(crate::theme::INK_TOAST(is_err))).child(toast))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w(px(0.0))
+                                    .child(div().size(px(7.0)).rounded_full().flex_shrink_0().bg(rgb(if is_err { 0xf87171 } else { STATUS_READY_DOT })))
+                                    .child(div().text_xs().text_color(rgb(crate::theme::INK_TOAST(is_err))).child(toast)),
+                            )
                             .child(
                                 div()
                                     .id("btn-dismiss-toast")
@@ -1320,6 +2069,54 @@ fn menu_row(
     } else {
         d.into_any_element()
     }
+}
+
+fn workspace_mode_row(
+    id: &'static str,
+    icon: &'static str,
+    label: &str,
+    active: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_2p5()
+        .py_1p5()
+        .rounded_lg()
+        .bg(if active { rgba((BG_ACTIVE_ROW() << 8) | 0xff) } else { rgba(0x00000000) })
+        .hover(move |s| s.bg(rgb(if active { BG_ACTIVE_ROW() } else { BG_ROW_HOVER() })))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    crate::icons::control_icon(icon)
+                        .size(px(14.0))
+                        .text_color(rgb(if active { ACCENT_INK() } else { INK_MUTED() })),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                        .text_color(rgb(if active { INK_PRIMARY() } else { INK_SECONDARY() }))
+                        .child(label.to_string()),
+                ),
+        )
+        .when(active, |row| {
+            row.child(
+                crate::icons::control_icon("check")
+                    .size(px(13.0))
+                    .text_color(rgb(ACCENT_INK())),
+            )
+        })
+        .on_click(on_click)
+        .into_any_element()
 }
 
 fn composer_action_row(
