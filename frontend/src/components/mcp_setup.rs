@@ -117,7 +117,7 @@ impl GlobalChatApp {
             .child(div().text_xs().text_color(rgb(INK_MUTED())).child(format!("Paste into {}", destination(selected))))
             .child(div().id("mcp-code-preview").border_1().border_color(rgb(BORDER_DEFAULT())).max_h(px(136.0)).overflow_y_scroll().p_3().rounded_lg().bg(rgb(BG_CARD_SUBTLE())).text_xs().child(configuration(selected,&connection,false)))
             .child(div().flex().gap_2()
-                .child(div().id("mcp-prepare").px_3().py_2().rounded_lg().bg(rgb(ACCENT_PRIMARY())).text_color(rgb(0xffffff)).cursor_pointer()
+                .child(div().id("mcp-prepare").px_3().py_2().rounded_lg().bg(rgb(ACCENT_PRIMARY())).text_color(rgb(ACCENT_ON_PRIMARY())).cursor_pointer()
                     .child(if self.mcp_setup_busy {"Creating…"} else if ready {"Connection ready"} else {"Create connection"})
                     .on_click(cx.listener(|app,_,_,cx|{if app.mcp_connection_for_room()["token"].is_null(){app.prepare_mcp_connection(cx);}cx.notify();})))
                 .child(div().id("mcp-copy-config").px_3().py_2().rounded_lg().border_1().border_color(rgb(BORDER_DEFAULT())).cursor_pointer().child("Copy configuration")

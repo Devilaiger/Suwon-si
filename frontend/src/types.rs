@@ -19,6 +19,13 @@ pub enum ActiveModal {
     Inbox,
     FileViewer,
     ContextInspector,
+    PromptLibrary,
+    Documents,
+    History,
+    AgentConfig,
+    RoomPermissions,
+    RenameSharedFile,
+    ConfirmAction,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -73,6 +80,16 @@ pub enum ActiveInputField {
     ModalRoomDescription,
     SharedContextSearch,
     FileViewerSearch,
+    PromptLibrarySearch,
+    PromptTitleInput,
+    PromptBodyInput,
+    DocumentsModalSearch,
+    HistoryModalSearch,
+    NewChatListName,
+    AgentConfigInstructions,
+    AgentConfigTask,
+    AgentConfigModel,
+    RenameSharedFileInput,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, Default)]
@@ -553,9 +570,138 @@ pub struct UiMessage {
     pub tool_results_info: Vec<LocalToolResultRecord>,
     #[serde(default)]
     pub provider_metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub edited_at_ms: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum MemberRole {
+    Owner,
+    Admin,
+    #[default]
+    Member,
+    Viewer,
+}
+
+impl MemberRole {
+    pub const ALL: [Self; 4] = [Self::Owner, Self::Admin, Self::Member, Self::Viewer];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Owner => "Owner",
+            Self::Admin => "Admin",
+            Self::Member => "Member",
+            Self::Viewer => "Viewer",
+        }
+    }
+
+    pub fn default_permissions(self) -> MemberPermissions {
+        match self {
+            Self::Owner | Self::Admin => MemberPermissions {
+                can_invite: true,
+                can_upload_context: true,
+                can_configure_agents: true,
+            },
+            Self::Member => MemberPermissions {
+                can_invite: false,
+                can_upload_context: true,
+                can_configure_agents: true,
+            },
+            Self::Viewer => MemberPermissions {
+                can_invite: false,
+                can_upload_context: false,
+                can_configure_agents: false,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct MemberPermissions {
+    #[serde(default = "default_true")]
+    pub can_invite: bool,
+    #[serde(default = "default_true")]
+    pub can_upload_context: bool,
+    #[serde(default = "default_true")]
+    pub can_configure_agents: bool,
+}
+
+impl Default for MemberPermissions {
+    fn default() -> Self {
+        MemberRole::Member.default_permissions()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRoomConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default = "default_priority")]
+    pub priority: u32,
+    #[serde(default)]
+    pub custom_instructions: String,
+    #[serde(default)]
+    pub assigned_task: String,
+    #[serde(default = "default_true")]
+    pub memory_enabled: bool,
+    #[serde(default = "default_true")]
+    pub shared_context_access: bool,
+}
+
+fn default_priority() -> u32 {
+    100
+}
+
+impl Default for AgentRoomConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            is_default: false,
+            priority: 100,
+            custom_instructions: String::new(),
+            assigned_task: String::new(),
+            memory_enabled: true,
+            shared_context_access: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum SharedContextSort {
+    #[default]
+    Newest,
+    Oldest,
+    Name,
+    FileType,
+}
+
+impl SharedContextSort {
+    pub const ALL: [Self; 4] = [Self::Newest, Self::Oldest, Self::Name, Self::FileType];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Newest => "Newest",
+            Self::Oldest => "Oldest",
+            Self::Name => "Name",
+            Self::FileType => "Type",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingDestructiveAction {
+    RemoveMember { participant: UiParticipant },
+    RemoveAgent { participant: UiParticipant },
+    RemoveSharedFiles { file_ids: Vec<String>, summary: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomMetadata {
     #[serde(default)]
     pub avatar_path: Option<String>,
@@ -569,6 +715,40 @@ pub struct RoomMetadata {
     pub is_pinned: bool,
     #[serde(default)]
     pub created_at_ms: i64,
+    #[serde(default = "default_true")]
+    pub collaborative_mode: bool,
+    #[serde(default = "default_true")]
+    pub shared_memory_enabled: bool,
+    #[serde(default)]
+    pub member_roles: HashMap<String, MemberRole>,
+    #[serde(default)]
+    pub member_permissions: HashMap<String, MemberPermissions>,
+    #[serde(default)]
+    pub agent_configs: HashMap<String, AgentRoomConfig>,
+    #[serde(default)]
+    pub excluded_context_file_ids: Vec<String>,
+    #[serde(default)]
+    pub file_allowed_agents: HashMap<String, Vec<String>>,
+}
+
+impl Default for RoomMetadata {
+    fn default() -> Self {
+        Self {
+            avatar_path: None,
+            description: String::new(),
+            owner_id: String::new(),
+            is_muted: false,
+            is_pinned: false,
+            created_at_ms: 0,
+            collaborative_mode: true,
+            shared_memory_enabled: true,
+            member_roles: HashMap::new(),
+            member_permissions: HashMap::new(),
+            agent_configs: HashMap::new(),
+            excluded_context_file_ids: Vec::new(),
+            file_allowed_agents: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -864,4 +1044,140 @@ pub enum BackendCommand {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum RoomPanel { Roster, Runs, Routes, Models }
+pub enum RoomPanel { Roster, Thread, Runs, Routes, Models }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkspaceMode {
+    Harness,
+    #[default]
+    ChatRoom,
+}
+
+impl WorkspaceMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Harness => "Harness",
+            Self::ChatRoom => "Chat room",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpaceFilter {
+    #[default]
+    All,
+    Pinned,
+    Unread,
+}
+
+impl SpaceFilter {
+    pub fn next(self) -> Self {
+        match self {
+            Self::All => Self::Pinned,
+            Self::Pinned => Self::Unread,
+            Self::Unread => Self::All,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Pinned => "Pinned",
+            Self::Unread => "Unread",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatListDef {
+    pub id: String,
+    pub name: String,
+    pub color_hex: u32,
+    #[serde(default)]
+    pub is_builtin: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SidebarSlideState {
+    pub value: f32,
+    pub from: f32,
+    pub target: f32,
+    pub start: Option<std::time::Instant>,
+}
+
+impl SidebarSlideState {
+    pub fn settled(initial: f32) -> Self {
+        Self {
+            value: initial,
+            from: initial,
+            target: initial,
+            start: None,
+        }
+    }
+
+    pub fn set_target(&mut self, next: f32, reduced_motion: bool) {
+        if (self.target - next).abs() < 0.01 {
+            return;
+        }
+        self.from = self.value;
+        self.target = next;
+        if reduced_motion || (self.from - next).abs() < 0.01 {
+            self.value = next;
+            self.start = None;
+        } else {
+            self.start = Some(std::time::Instant::now());
+        }
+    }
+
+    pub fn snap(&mut self, val: f32) {
+        self.value = val;
+        self.from = val;
+        self.target = val;
+        self.start = None;
+    }
+
+    pub fn step(&mut self, duration_ms: u64, reduced_motion: bool) -> bool {
+        self.step_at(std::time::Instant::now(), duration_ms, reduced_motion)
+    }
+
+    pub fn step_at(
+        &mut self,
+        now: std::time::Instant,
+        duration_ms: u64,
+        reduced_motion: bool,
+    ) -> bool {
+        if reduced_motion || duration_ms == 0 {
+            self.value = self.target;
+            self.start = None;
+            return false;
+        }
+        let Some(t0) = self.start else {
+            self.value = self.target;
+            return false;
+        };
+        let dur_s = (duration_ms as f32) / 1000.0;
+        let elapsed = now.saturating_duration_since(t0).as_secs_f32();
+        let raw = (elapsed / dur_s).clamp(0.0, 1.0);
+        let eased = crate::theme::sidebar_smooth_ease(raw);
+        self.value = self.from + (self.target - self.from) * eased;
+        if raw >= 1.0 {
+            self.value = self.target;
+            self.start = None;
+            false
+        } else {
+            true
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedPromptTemplate {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub is_builtin: bool,
+    #[serde(default)]
+    pub created_at_ms: i64,
+}

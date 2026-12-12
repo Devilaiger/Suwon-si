@@ -1,8 +1,41 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use chrono::TimeZone;
+use chrono::{TimeZone, Timelike};
 
 static UUID_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub fn time_of_day_greeting(hour: u32) -> &'static str {
+    match hour {
+        5..=11 => "Good morning",
+        12..=16 => "Good afternoon",
+        _ => "Good evening",
+    }
+}
+
+pub fn current_greeting_for(name: &str) -> String {
+    let trimmed = name.trim();
+    let display = if trimmed.is_empty() { "Operator" } else { trimmed };
+    let hour = chrono::Local::now().hour();
+    format!("{}, {}", time_of_day_greeting(hour), display)
+}
+
+pub fn compact_relative_age(ts_ms: i64, now_ms: i64) -> Option<String> {
+    if ts_ms <= 0 || now_ms <= 0 {
+        return None;
+    }
+    let diff_secs = ((now_ms - ts_ms).max(0)) / 1000;
+    if diff_secs < 60 {
+        Some("now".into())
+    } else if diff_secs < 3600 {
+        Some(format!("{}m", diff_secs / 60))
+    } else if diff_secs < 86400 {
+        Some(format!("{}h", diff_secs / 3600))
+    } else if diff_secs < 172800 {
+        Some("1d".into())
+    } else {
+        Some(format!("{}d", diff_secs / 86400))
+    }
+}
 
 pub fn current_timestamp() -> String {
     chrono::Local::now().format("%I:%M %p").to_string()

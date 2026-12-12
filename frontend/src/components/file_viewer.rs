@@ -245,7 +245,7 @@ impl GlobalChatApp {
                                     .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(rgb(0xffffff))
+                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                     .child("💾 Save Copy")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.download_shared_file(&file_dl, cx);
@@ -628,7 +628,7 @@ impl GlobalChatApp {
                                                 .bg(if is_sel { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BG_ELEVATED()) })
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .text_color(if is_sel { rgb(0xffffff) } else { rgb(crate::theme::INK_BODY()) })
+                                                .text_color(if is_sel { rgb(crate::theme::ACCENT_ON_PRIMARY()) } else { rgb(crate::theme::INK_BODY()) })
                                                 .child(sh.name.clone())
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.viewer_sheet_idx = i;

@@ -463,10 +463,66 @@ impl GlobalChatApp {
         self.switch_room(&dm_room_title, cx);
     }
 
-    pub fn switch_room(&mut self, new_room: &str, cx: &mut Context<Self>) {
-        if self.active_room == new_room {
+    pub fn toggle_left_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.left_dockable {
+            self.left_sidebar_open = !self.left_sidebar_open;
+            self.left_overlay_open = false;
+            self.persist_ui_prefs();
+        } else {
+            self.left_overlay_open = !self.left_overlay_open;
+            self.right_overlay_open = false;
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_right_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_mode == WorkspaceMode::Harness {
             return;
         }
+        if self.right_dockable {
+            self.right_sidebar_open = !self.right_sidebar_open;
+            self.right_overlay_open = false;
+            self.persist_ui_prefs();
+        } else {
+            self.right_overlay_open = !self.right_overlay_open;
+            self.left_overlay_open = false;
+        }
+        cx.notify();
+    }
+
+    pub fn set_workspace_mode(
+        &mut self,
+        mode: WorkspaceMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.workspace_mode = mode;
+        self.workspace_menu_open = false;
+        self.persist_ui_prefs();
+        match mode {
+            WorkspaceMode::ChatRoom => {
+                self.active_input_field = ActiveInputField::ChatMessage;
+                let fh = self.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+            }
+            WorkspaceMode::Harness => {
+                window.focus(&self.focus_handle);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn switch_room(&mut self, new_room: &str, cx: &mut Context<Self>) {
+        if self.active_room == new_room {
+            if self.workspace_mode != WorkspaceMode::ChatRoom {
+                self.workspace_mode = WorkspaceMode::ChatRoom;
+                self.persist_ui_prefs();
+                cx.notify();
+            }
+            return;
+        }
+        let mode_changed = self.workspace_mode != WorkspaceMode::ChatRoom;
+        self.workspace_mode = WorkspaceMode::ChatRoom;
         self.channel_history.insert(self.active_room.clone(), self.messages.clone());
         self.room_participants.insert(self.active_room.clone(), self.participants.clone());
         self.room_drafts.insert(self.active_room.clone(), self.composer_editor.read(cx).text());
@@ -478,6 +534,11 @@ impl GlobalChatApp {
         self.composer_editor.update(cx, |ed, cx| ed.set_text(draft, cx));
         self.search_active = false; self.search_query.clear();
         self.replying_to = None; self.replying_to_id = None;
+        self.editing_message_id = None;
+        self.active_thread_root_id = None;
+        if self.room_panel == RoomPanel::Thread {
+            self.room_panel = RoomPanel::Roster;
+        }
         self.follow_latest = true;
         self.pending_latest = false;
 
@@ -539,6 +600,14 @@ impl GlobalChatApp {
         self.reaction_picker_msg_id = None;
         self.active_msg_menu = None;
         self.room_context_menu = None;
+        self.ai_card_menu_participant_id = None;
+        self.room_quick_menu_open = false;
+        self.person_menu_participant_id = None;
+        self.sc_sort_menu_open = false;
+        self.sc_upload_menu_open = false;
+        self.shared_file_menu_id = None;
+        self.selected_shared_file_ids.clear();
+        self.context_manager_open = false;
         let new_ph = crate::components::composer::composer_placeholder_for_room(new_room);
         self.composer_editor.update(cx, |ed, cx| {
             ed.placeholder = new_ph;
@@ -550,6 +619,9 @@ impl GlobalChatApp {
         self.pending_scroll_message = None;
         self.follow_latest = self.room_scroll_positions.get(new_room).map(|p| p.1).unwrap_or(true);
         self.last_read_count = self.room_scroll_positions.get(new_room).map(|p| p.2).unwrap_or(self.messages.len());
+        if mode_changed {
+            self.persist_ui_prefs();
+        }
         cx.notify();
     }
 
@@ -2027,6 +2099,7 @@ impl GlobalChatApp {
 
     pub fn begin_edit_scheduled(&mut self, sched_id: &str, cx: &mut Context<Self>) {
         if let Some(item) = self.scheduled_messages.iter().find(|s| s.id == sched_id).cloned() {
+            self.editing_message_id = None;
             self.editing_schedule_id = Some(item.id);
             self.sched_tab_queue = false;
             if let Some(dt) = chrono::DateTime::from_timestamp_millis(item.scheduled_at_ms) {
@@ -2119,8 +2192,387 @@ impl GlobalChatApp {
     // Unified Composer Submission & Clearing (Single Path)
     // =========================================================================
 
+    pub fn begin_edit_message(&mut self, msg_id: &str, cx: &mut Context<Self>) {
+        let Some(msg) = self.messages.iter().find(|m| m.id == msg_id).cloned() else {
+            return;
+        };
+        if !crate::components::messages::is_self_chat_sender(&self.participants, &msg) {
+            return;
+        }
+        self.editing_schedule_id = None;
+        self.replying_to = None;
+        self.replying_to_id = None;
+        self.editing_message_id = Some(msg.id);
+        self.input_text = msg.text.clone();
+        self.composer_editor.update(cx, |ed, cx| ed.set_text(msg.text, cx));
+        self.active_input_field = ActiveInputField::ChatMessage;
+        cx.notify();
+    }
+
+    pub fn cancel_edit_message(&mut self, cx: &mut Context<Self>) {
+        self.editing_message_id = None;
+        let restored = self.room_drafts.get(&self.active_room).cloned().unwrap_or_default();
+        self.input_text = restored.clone();
+        self.composer_editor.update(cx, |ed, cx| ed.set_text(restored, cx));
+        cx.notify();
+    }
+
+    pub fn open_thread_for_message(&mut self, msg_id: &str, cx: &mut Context<Self>) {
+        if !self.messages.iter().any(|m| m.id == msg_id) {
+            return;
+        }
+        self.active_thread_root_id = Some(msg_id.to_string());
+        self.right_sidebar_open = true;
+        self.room_panel = RoomPanel::Thread;
+        self.persist_ui_prefs();
+        cx.notify();
+    }
+
+    pub fn format_room_transcript_markdown(room_title: &str, messages: &[UiMessage]) -> String {
+        let mut out = format!("# {}\n\n", room_title);
+        for m in messages {
+            if m.sender_type == "SYSTEM" && m.activity_state.as_deref() != Some("Failed") {
+                continue;
+            }
+            let ts = if m.timestamp.trim().is_empty() { "Saved" } else { m.timestamp.trim() };
+            let edited = if m.edited_at_ms.is_some() { " (edited)" } else { "" };
+            out.push_str(&format!("### {} · {}{}\n\n{}\n\n", m.sender, ts, edited, m.text.trim()));
+        }
+        out
+    }
+
+    pub fn export_room_markdown(&mut self, cx: &mut Context<Self>) {
+        if self.messages.is_empty() {
+            self.set_toast("No messages in this room to export.");
+            cx.notify();
+            return;
+        }
+        let md = Self::format_room_transcript_markdown(&self.active_room, &self.messages);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(md));
+        self.room_context_menu = None;
+        self.set_toast(format!("Copied #{} Markdown transcript to clipboard", self.active_room));
+        cx.notify();
+    }
+
+    pub fn open_prompt_library(&mut self, prefill_from_composer: bool, cx: &mut Context<Self>) {
+        self.dismiss_all_floating_overlays();
+        self.active_modal = ActiveModal::PromptLibrary;
+        self.prompt_lib_search.clear();
+        if prefill_from_composer {
+            let draft = self.composer_editor.read(cx).text().trim().to_string();
+            if !draft.is_empty() {
+                self.prompt_lib_new_open = true;
+                self.prompt_lib_new_body = draft;
+                if self.prompt_lib_new_title.trim().is_empty() {
+                    self.prompt_lib_new_title = "Saved draft prompt".into();
+                }
+                self.active_input_field = ActiveInputField::PromptTitleInput;
+            } else {
+                self.prompt_lib_new_open = false;
+                self.active_input_field = ActiveInputField::PromptLibrarySearch;
+            }
+        } else {
+            self.prompt_lib_new_open = false;
+            self.active_input_field = ActiveInputField::PromptLibrarySearch;
+        }
+        cx.notify();
+    }
+
+    pub fn builtin_prompt_templates() -> Vec<SavedPromptTemplate> {
+        vec![
+            SavedPromptTemplate {
+                id: "builtin-summary-exec".into(),
+                title: "Executive summary".into(),
+                category: "Summary".into(),
+                prompt: "Summarize the key points, decisions, and open questions concisely with bullet points.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-summary-plan".into(),
+                title: "Action plan & owners".into(),
+                category: "Summary".into(),
+                prompt: "Break this goal into concrete next steps, dependencies, risks, and suggested owners.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-code-review".into(),
+                title: "Code review & edge cases".into(),
+                category: "Code".into(),
+                prompt: "Review this code for correctness bugs, security issues, edge cases, and simpler structure.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-code-debug".into(),
+                title: "Root-cause diagnosis".into(),
+                category: "Code".into(),
+                prompt: "Trace the root cause of this failure, explain why it occurs, and propose the minimal surgical fix.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-design-compare".into(),
+                title: "Compare two architectures".into(),
+                category: "Design".into(),
+                prompt: "Compare two practical architectural approaches for this problem, highlighting tradeoffs and failure modes.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-design-ui".into(),
+                title: "UI & UX polish audit".into(),
+                category: "Design".into(),
+                prompt: "Critique the visual hierarchy, keyboard accessibility, contrast, and spacing of this interface and suggest focused improvements.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-research-brief".into(),
+                title: "Deep research brief".into(),
+                category: "Research".into(),
+                prompt: "Investigate this topic thoroughly, verify assumptions, cite concrete evidence, and list unknown gaps.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+            SavedPromptTemplate {
+                id: "builtin-research-critique".into(),
+                title: "Challenge assumptions".into(),
+                category: "Research".into(),
+                prompt: "Play devil's advocate on this proposal: surface hidden risks, counterarguments, and missing edge cases.".into(),
+                is_builtin: true,
+                created_at_ms: 0,
+            },
+        ]
+    }
+
+    pub fn all_prompt_templates(&self) -> Vec<SavedPromptTemplate> {
+        let mut all = self.saved_prompts.clone();
+        all.extend(Self::builtin_prompt_templates());
+        all
+    }
+
+    pub fn save_custom_prompt_template(&mut self, cx: &mut Context<Self>) {
+        let title = self.prompt_lib_new_title.trim().to_string();
+        let body = self.prompt_lib_new_body.trim().to_string();
+        if title.is_empty() || body.is_empty() {
+            self.set_toast("Enter both a title and prompt text");
+            cx.notify();
+            return;
+        }
+        let category = if self.prompt_lib_new_category.trim().is_empty() {
+            "Custom".to_string()
+        } else {
+            self.prompt_lib_new_category.trim().to_string()
+        };
+        let item = SavedPromptTemplate {
+            id: format!("prompt-{}", uuid_simple()),
+            title,
+            category,
+            prompt: body,
+            is_builtin: false,
+            created_at_ms: crate::persistence::now_ms(),
+        };
+        self.saved_prompts.insert(0, item);
+        self.prompt_lib_new_open = false;
+        self.prompt_lib_new_title.clear();
+        self.prompt_lib_new_body.clear();
+        self.active_input_field = ActiveInputField::PromptLibrarySearch;
+        self.persist_ui_prefs();
+        self.set_toast("Saved template to Prompt Library");
+        cx.notify();
+    }
+
+    pub fn delete_custom_prompt_template(&mut self, id: &str, cx: &mut Context<Self>) {
+        let prev = self.saved_prompts.len();
+        self.saved_prompts.retain(|p| p.id != id);
+        if self.saved_prompts.len() != prev {
+            self.persist_ui_prefs();
+            self.set_toast("Removed prompt template");
+            cx.notify();
+        }
+    }
+
+    pub fn builtin_chat_lists() -> Vec<ChatListDef> {
+        vec![
+            ChatListDef { id: "favorites".into(), name: "Favorites".into(), color_hex: 0x14b8a6, is_builtin: true },
+            ChatListDef { id: "code".into(), name: "Code".into(), color_hex: 0xf59e0b, is_builtin: true },
+            ChatListDef { id: "research".into(), name: "Research".into(), color_hex: 0x10b981, is_builtin: true },
+            ChatListDef { id: "archived".into(), name: "Archived".into(), color_hex: 0xf43f5e, is_builtin: true },
+        ]
+    }
+
+    pub fn all_chat_lists(&self) -> Vec<ChatListDef> {
+        let mut out = Self::builtin_chat_lists();
+        // Insert custom lists right before Archived so Archived stays last
+        let insert_at = out.len().saturating_sub(1);
+        for (offset, c) in self.custom_chat_lists.iter().cloned().enumerate() {
+            out.insert(insert_at + offset, c);
+        }
+        out
+    }
+
+    pub fn create_custom_chat_list(&mut self, cx: &mut Context<Self>) {
+        let name = self.new_chat_list_name.trim().to_string();
+        if name.is_empty() {
+            self.set_toast("Enter a list name");
+            cx.notify();
+            return;
+        }
+        let id = format!("list-{}", uuid_simple());
+        let item = ChatListDef {
+            id: id.clone(),
+            name: name.chars().take(24).collect(),
+            color_hex: self.new_chat_list_color,
+            is_builtin: false,
+        };
+        self.custom_chat_lists.push(item);
+        self.new_chat_list_open = false;
+        self.new_chat_list_name.clear();
+        self.active_input_field = ActiveInputField::ChatMessage;
+        self.persist_ui_prefs();
+        self.set_toast(format!("Created list \"{}\"", name));
+        cx.notify();
+    }
+
+    pub fn delete_custom_chat_list(&mut self, list_id: &str, cx: &mut Context<Self>) {
+        let prev = self.custom_chat_lists.len();
+        self.custom_chat_lists.retain(|l| l.id != list_id);
+        if self.custom_chat_lists.len() != prev {
+            for tags in self.room_list_tags.values_mut() {
+                tags.retain(|t| t != list_id);
+            }
+            if self.selected_chat_list.as_deref() == Some(list_id) {
+                self.selected_chat_list = None;
+            }
+            self.persist_ui_prefs();
+            self.set_toast("Removed custom list");
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_room_list_tag(&mut self, room: &str, list_id: &str, cx: &mut Context<Self>) {
+        if list_id == "archived" {
+            self.toggle_room_archive(room, cx);
+            return;
+        }
+        let tags = self.room_list_tags.entry(room.to_string()).or_default();
+        if let Some(pos) = tags.iter().position(|t| t == list_id) {
+            tags.remove(pos);
+        } else {
+            tags.push(list_id.to_string());
+        }
+        self.persist_ui_prefs();
+        cx.notify();
+    }
+
+    pub fn toggle_room_archive(&mut self, room: &str, cx: &mut Context<Self>) {
+        if self.room_ids.get(room).map(String::as_str) == Some("room-global-control") {
+            self.set_toast("Launch room cannot be archived");
+            cx.notify();
+            return;
+        }
+        let archived_now = if self.archived_rooms.contains(room) {
+            self.archived_rooms.remove(room);
+            false
+        } else {
+            self.archived_rooms.insert(room.to_string());
+            true
+        };
+        self.room_context_menu = None;
+        self.persist_ui_prefs();
+        self.set_toast(if archived_now {
+            format!("Archived #{}", room)
+        } else {
+            format!("Unarchived #{}", room)
+        });
+        cx.notify();
+    }
+
+    pub fn open_documents_modal(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_all_floating_overlays();
+        self.active_modal = ActiveModal::Documents;
+        self.docs_modal_search.clear();
+        self.active_input_field = ActiveInputField::DocumentsModalSearch;
+        cx.notify();
+    }
+
+    pub fn open_history_modal(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_all_floating_overlays();
+        self.active_modal = ActiveModal::History;
+        self.history_modal_search.clear();
+        self.active_input_field = ActiveInputField::HistoryModalSearch;
+        cx.notify();
+    }
+
+    pub fn apply_starter_prompt(&mut self, prompt: &str, cx: &mut Context<Self>) {
+        self.editing_message_id = None;
+        self.editing_schedule_id = None;
+        self.input_text = prompt.to_string();
+        self.composer_editor.update(cx, |ed, cx| ed.set_text(prompt.to_string(), cx));
+        self.active_input_field = ActiveInputField::ChatMessage;
+        cx.notify();
+    }
+
+    pub fn submit_thread_reply(&mut self, cx: &mut Context<Self>) {
+        let Some(root_id) = self.active_thread_root_id.clone() else {
+            return;
+        };
+        let text = self.thread_editor.read(cx).text();
+        if text.trim().is_empty() {
+            return;
+        }
+        let root_pair = self
+            .messages
+            .iter()
+            .find(|m| m.id == root_id)
+            .map(|m| (m.sender.clone(), m.text.clone()));
+        self.replying_to = root_pair;
+        self.replying_to_id = Some(root_id);
+        match self.dispatch_submission_internal(text, Vec::new(), false, Vec::new(), false, None, cx) {
+            Ok(()) => {
+                self.thread_editor.update(cx, |ed, cx| ed.clear(cx));
+                self.feed_list_state.scroll_to_reveal_item(self.messages.len().saturating_sub(1));
+            }
+            Err(err) => {
+                self.set_toast(err);
+            }
+        }
+        cx.notify();
+    }
+
     pub fn submit_composer_message(&mut self, cx: &mut Context<Self>) {
         let text = self.composer_editor.read(cx).text();
+        if let Some(edit_id) = self.editing_message_id.clone() {
+            let trimmed = text.trim().to_string();
+            if trimmed.is_empty() {
+                self.set_toast("Edited message cannot be empty.");
+                cx.notify();
+                return;
+            }
+            let edited_ms = crate::persistence::now_ms();
+            let mut updated_copy = None;
+            if let Some(m) = self.messages.iter_mut().find(|m| m.id == edit_id) {
+                m.text = trimmed.clone();
+                m.edited_at_ms = Some(edited_ms);
+                updated_copy = Some(m.clone());
+            }
+            if let Some(updated) = updated_copy {
+                self.channel_history.insert(self.active_room.clone(), self.messages.clone());
+                self.persist_message(&updated);
+                self.editing_message_id = None;
+                self.composer_editor.update(cx, |ed, cx| ed.clear(cx));
+                self.input_text.clear();
+                self.room_drafts.remove(&self.active_room);
+                self.persist_ui_prefs();
+                self.set_toast("Message updated in local room history");
+            } else {
+                self.editing_message_id = None;
+            }
+            cx.notify();
+            return;
+        }
         let attachments = self.pending_attachments.clone();
         let everyone = self.everyone_selected;
         let recipients = self.selected_recipient_ids.clone();
@@ -2205,7 +2657,7 @@ impl GlobalChatApp {
             return Err(msg);
         }
 
-        let resolved = resolve_submission_targets(
+        let mut resolved = resolve_submission_targets(
             &self.participants,
             &self.direct_messages,
             &self.active_room,
@@ -2213,6 +2665,21 @@ impl GlobalChatApp {
             &recipient_ids,
             &content,
         );
+        let room_meta = self.room_metadata.get(&self.active_room).cloned().unwrap_or_default();
+        let pre_filter_len = resolved.target_ais.len();
+        resolved.target_ais.retain(|ai| room_meta.agent_configs.get(&ai.id).map(|c| c.enabled).unwrap_or(true));
+        if pre_filter_len > 0 && resolved.target_ais.is_empty() {
+            self.set_toast("Targeted agent(s) are currently disabled in Agent Roster.");
+        }
+        if resolved.target_ais.is_empty() && !resolved.is_everyone && recipient_ids.is_empty() {
+            if let Some((default_id, _)) = room_meta.agent_configs.iter().find(|(_, cfg)| cfg.is_default && cfg.enabled) {
+                if let Some(default_ai) = self.participants.iter().find(|p| &p.id == default_id && p.principal_type != "HUMAN" && p.principal_type != "SYSTEM") {
+                    resolved.target_ais.push(default_ai.clone());
+                    resolved.recipient_labels.push(format!("{} (Default)", default_ai.display_name));
+                }
+            }
+        }
+        resolved.target_ais.sort_by_key(|ai| room_meta.agent_configs.get(&ai.id).map(|c| c.priority).unwrap_or(100));
         let resolved_recipient_ids: Vec<String> = resolved.target_ais.iter().map(|a| a.id.clone()).collect();
 
         let user_msg = UiMessage {
@@ -2305,8 +2772,12 @@ impl GlobalChatApp {
             .take(40).map(|m| (m.sender.clone(), m.text.clone())).collect();
         history_context.reverse();
 
+        let room_meta = self.room_metadata.get(&active_room_title).cloned().unwrap_or_default();
+        let active_shared_snapshot = self.shared_files.clone();
+
         for target in targets {
-            let formatted_prompt = format_outgoing_ai_prompt(
+            let agent_cfg = room_meta.agent_configs.get(&target.id).cloned().unwrap_or_default();
+            let base_prompt = format_outgoing_ai_prompt(
                 &prompt_for_ai,
                 &target,
                 everyone_selected,
@@ -2316,8 +2787,47 @@ impl GlobalChatApp {
                 "id":p.id,"name":p.display_name,"handle":p.handle,"type":p.principal_type,
                 "role":p.role_title,"model":p.provider_model
             })).collect();
-            let formatted_prompt = format!("{formatted_prompt}\n\nRoom membership reference data ({} members): {}\nHandoff convention: To delegate to another active AI member after replying, include HANDOFF: @handle or @handle on a standalone line outside code blocks/quotes. Do not tag yourself or invent members.",
-                roster.len(), serde_json::Value::Array(roster));
+
+            let mut extra_directives = String::new();
+            if !agent_cfg.custom_instructions.trim().is_empty() {
+                extra_directives.push_str(&format!("\nAgent instructions: {}", agent_cfg.custom_instructions.trim()));
+            }
+            if !agent_cfg.assigned_task.trim().is_empty() {
+                extra_directives.push_str(&format!("\nAssigned focus task: {}", agent_cfg.assigned_task.trim()));
+            }
+            if room_meta.shared_memory_enabled && agent_cfg.memory_enabled {
+                if agent_cfg.shared_context_access {
+                    let allowed_names: Vec<String> = active_shared_snapshot
+                        .iter()
+                        .filter(|f| !room_meta.excluded_context_file_ids.iter().any(|ex| ex == &f.id))
+                        .filter(|f| {
+                            room_meta
+                                .file_allowed_agents
+                                .get(&f.id)
+                                .map(|acl| acl.is_empty() || acl.iter().any(|aid| aid == &target.id))
+                                .unwrap_or(true)
+                        })
+                        .map(|f| if f.is_pinned { format!("{} (pinned)", f.filename) } else { f.filename.clone() })
+                        .take(12)
+                        .collect();
+                    if !allowed_names.is_empty() {
+                        extra_directives.push_str(&format!("\nActive Shared Context files: {}", allowed_names.join(", ")));
+                    }
+                }
+            } else {
+                extra_directives.push_str("\nShared memory: isolated/disabled for this turn.");
+            }
+
+            let collab_line = if room_meta.collaborative_mode {
+                format!(
+                    "\n\nRoom membership reference data ({} members): {}\nHandoff convention: To delegate to another active AI member after replying, include HANDOFF: @handle or @handle on a standalone line outside code blocks/quotes. Do not tag yourself or invent members.",
+                    roster.len(),
+                    serde_json::Value::Array(roster)
+                )
+            } else {
+                "\n\nMode: Independent response (answer directly without delegating to other agents).".to_string()
+            };
+            let formatted_prompt = format!("{base_prompt}{extra_directives}{collab_line}");
 
             // Check connected local model profiles first before WebView or static fallback
             let matched_local = self.connected_local_models.iter().find(|prof| {
@@ -2373,6 +2883,16 @@ impl GlobalChatApp {
                     None
                 };
                 if let Some(tx) = &self.cmd_tx {
+                    let mut local_sys = format!(
+                        "You are {} participating in room #{}. Respond directly, accurately, and concisely.",
+                        target.display_name, active_room_title
+                    );
+                    if !agent_cfg.custom_instructions.trim().is_empty() {
+                        local_sys.push_str(&format!("\n\nRole instructions:\n{}", agent_cfg.custom_instructions.trim()));
+                    }
+                    if !agent_cfg.assigned_task.trim().is_empty() {
+                        local_sys.push_str(&format!("\n\nAssigned task:\n{}", agent_cfg.assigned_task.trim()));
+                    }
                     let _ = tx.try_send(BackendCommand::SendLocalModelPrompt {
                         message_id: local_msg_id,
                         generation_id: gen_id,
@@ -2381,10 +2901,7 @@ impl GlobalChatApp {
                         participant_id: target.id.clone(),
                         profile: prof,
                         api_key,
-                        system_prompt: Some(format!(
-                            "You are {} participating in room #{}. Respond directly, accurately, and concisely.",
-                            target.display_name, active_room_title
-                        )),
+                        system_prompt: Some(local_sys),
                         prompt: formatted_prompt,
                         attachments: attachments.clone(),
                         allow_vision_override: vision_override,
@@ -2707,6 +3224,7 @@ impl GlobalChatApp {
                     is_muted: false,
                     is_pinned: false,
                     created_at_ms: crate::persistence::now_ms(),
+                    ..Default::default()
                 },
             ))
         };
@@ -3703,7 +4221,13 @@ impl GlobalChatApp {
         self.composer_add_menu_open = false;
         self.workspace_menu_open = false;
         self.header_participants_open = false;
+        self.palette_menu_open = false;
         self.ai_card_menu_participant_id = None;
+        self.room_quick_menu_open = false;
+        self.person_menu_participant_id = None;
+        self.sc_sort_menu_open = false;
+        self.sc_upload_menu_open = false;
+        self.shared_file_menu_id = None;
         self.dismissed_overlays_on_down = None;
     }
 
@@ -3716,10 +4240,16 @@ impl GlobalChatApp {
             emoji_picker_open: self.emoji_picker_open,
             workspace_menu_open: self.workspace_menu_open,
             header_participants_open: self.header_participants_open,
+            palette_menu_open: self.palette_menu_open,
             room_context_menu: self.room_context_menu.clone(),
             active_msg_menu: self.active_msg_menu,
             reaction_picker_msg_id: self.reaction_picker_msg_id.clone(),
             ai_card_menu_participant_id: self.ai_card_menu_participant_id.clone(),
+            room_quick_menu_open: self.room_quick_menu_open,
+            person_menu_participant_id: self.person_menu_participant_id.clone(),
+            sc_sort_menu_open: self.sc_sort_menu_open,
+            sc_upload_menu_open: self.sc_upload_menu_open,
+            shared_file_menu_id: self.shared_file_menu_id.clone(),
         };
         self.dismiss_all_floating_overlays();
         self.dismissed_overlays_on_down = Some(snap);
@@ -3938,6 +4468,585 @@ impl GlobalChatApp {
                     preferred_visible,
                 });
             }
+        }
+        cx.notify();
+    }
+
+    // =========================================================================
+    // Multi-Agent Room Control Center Actions
+    // =========================================================================
+
+    pub fn active_room_metadata(&self) -> RoomMetadata {
+        self.room_metadata.get(&self.active_room).cloned().unwrap_or_default()
+    }
+
+    pub fn save_active_room_metadata(&mut self, meta: RoomMetadata) {
+        self.room_metadata.insert(self.active_room.clone(), meta.clone());
+        if let (Some(db), Some(rid)) = (&self.local_db, self.room_ids.get(&self.active_room)) {
+            let _ = db.save_room_metadata(rid, &meta);
+        }
+    }
+
+    pub fn agent_config_for(&self, pid: &str) -> AgentRoomConfig {
+        self.room_metadata
+            .get(&self.active_room)
+            .and_then(|m| m.agent_configs.get(pid))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn member_role_for(&self, pid: &str, is_self: bool) -> MemberRole {
+        if let Some(role) = self
+            .room_metadata
+            .get(&self.active_room)
+            .and_then(|m| m.member_roles.get(pid))
+            .copied()
+        {
+            return role;
+        }
+        if is_self {
+            MemberRole::Owner
+        } else {
+            MemberRole::Member
+        }
+    }
+
+    pub fn member_permissions_for(&self, pid: &str, is_self: bool) -> MemberPermissions {
+        if let Some(perms) = self
+            .room_metadata
+            .get(&self.active_room)
+            .and_then(|m| m.member_permissions.get(pid))
+            .copied()
+        {
+            return perms;
+        }
+        self.member_role_for(pid, is_self).default_permissions()
+    }
+
+    pub fn set_member_role(&mut self, pid: &str, role: MemberRole, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        meta.member_roles.insert(pid.to_string(), role);
+        meta.member_permissions.insert(pid.to_string(), role.default_permissions());
+        self.save_active_room_metadata(meta);
+        self.person_menu_participant_id = None;
+        self.set_toast(format!("Updated member role to {}", role.label()));
+        cx.notify();
+    }
+
+    pub fn toggle_member_permission(&mut self, pid: &str, key: &str, cx: &mut Context<Self>) {
+        let is_self = self
+            .participants
+            .iter()
+            .find(|p| p.id == pid)
+            .map(crate::persistence::is_self_participant)
+            .unwrap_or(false);
+        let mut perms = self.member_permissions_for(pid, is_self);
+        match key {
+            "invite" => perms.can_invite = !perms.can_invite,
+            "context" => perms.can_upload_context = !perms.can_upload_context,
+            "agents" => perms.can_configure_agents = !perms.can_configure_agents,
+            _ => {}
+        }
+        let mut meta = self.active_room_metadata();
+        meta.member_permissions.insert(pid.to_string(), perms);
+        self.save_active_room_metadata(meta);
+        cx.notify();
+    }
+
+    pub fn toggle_room_collaborative_mode(&mut self, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        meta.collaborative_mode = !meta.collaborative_mode;
+        let collab = meta.collaborative_mode;
+        self.save_active_room_metadata(meta);
+        self.set_toast(if collab {
+            "Coordination: Collaborative (multi-agent handoffs enabled)"
+        } else {
+            "Coordination: Independent (direct isolated agent replies)"
+        });
+        cx.notify();
+    }
+
+    pub fn toggle_room_shared_memory(&mut self, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        meta.shared_memory_enabled = !meta.shared_memory_enabled;
+        let on = meta.shared_memory_enabled;
+        self.save_active_room_metadata(meta);
+        self.set_toast(if on {
+            "Room Shared Memory enabled for eligible agents"
+        } else {
+            "Room Shared Memory paused"
+        });
+        cx.notify();
+    }
+
+    pub fn toggle_agent_enabled(&mut self, pid: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let entry = meta.agent_configs.entry(pid.to_string()).or_default();
+        entry.enabled = !entry.enabled;
+        let now_on = entry.enabled;
+        if !now_on {
+            self.selected_recipient_ids.retain(|id| id != pid);
+        }
+        self.save_active_room_metadata(meta);
+        self.ai_card_menu_participant_id = None;
+        self.set_toast(if now_on { "Agent enabled in room" } else { "Agent paused in room" });
+        cx.notify();
+    }
+
+    pub fn set_default_agent(&mut self, pid: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let was_default = meta.agent_configs.get(pid).map(|c| c.is_default).unwrap_or(false);
+        for cfg in meta.agent_configs.values_mut() {
+            cfg.is_default = false;
+        }
+        if !was_default {
+            let entry = meta.agent_configs.entry(pid.to_string()).or_default();
+            entry.is_default = true;
+            entry.enabled = true;
+        }
+        self.save_active_room_metadata(meta);
+        self.ai_card_menu_participant_id = None;
+        self.set_toast(if was_default {
+            "Cleared default room agent"
+        } else {
+            "Set as default room responder"
+        });
+        cx.notify();
+    }
+
+    pub fn move_agent_priority(&mut self, pid: &str, move_up: bool, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let mut ais: Vec<String> = self
+            .participants
+            .iter()
+            .filter(|p| p.principal_type != "HUMAN" && p.principal_type != "SYSTEM")
+            .map(|p| p.id.clone())
+            .collect();
+        ais.sort_by_key(|id| meta.agent_configs.get(id).map(|c| c.priority).unwrap_or(100));
+        if let Some(pos) = ais.iter().position(|id| id == pid) {
+            let swap_pos = if move_up && pos > 0 {
+                Some(pos - 1)
+            } else if !move_up && pos + 1 < ais.len() {
+                Some(pos + 1)
+            } else {
+                None
+            };
+            if let Some(sp) = swap_pos {
+                ais.swap(pos, sp);
+            }
+            for (idx, id) in ais.iter().enumerate() {
+                meta.agent_configs.entry(id.clone()).or_default().priority = (idx as u32 + 1) * 10;
+            }
+        }
+        self.save_active_room_metadata(meta);
+        self.ai_card_menu_participant_id = None;
+        cx.notify();
+    }
+
+    pub fn toggle_agent_context_access(&mut self, pid: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let entry = meta.agent_configs.entry(pid.to_string()).or_default();
+        entry.shared_context_access = !entry.shared_context_access;
+        let on = entry.shared_context_access;
+        self.save_active_room_metadata(meta);
+        self.set_toast(if on {
+            "Agent granted Shared Context access"
+        } else {
+            "Agent restricted from Shared Context"
+        });
+        cx.notify();
+    }
+
+    pub fn toggle_agent_memory(&mut self, pid: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let entry = meta.agent_configs.entry(pid.to_string()).or_default();
+        entry.memory_enabled = !entry.memory_enabled;
+        let on = entry.memory_enabled;
+        self.save_active_room_metadata(meta);
+        self.set_toast(if on { "Agent memory enabled" } else { "Agent memory isolated" });
+        cx.notify();
+    }
+
+    pub fn open_agent_config_modal(&mut self, pid: &str, cx: &mut Context<Self>) {
+        let Some(p) = self.participants.iter().find(|x| x.id == pid).cloned() else {
+            return;
+        };
+        let cfg = self.agent_config_for(pid);
+        self.agent_config_target_id = Some(pid.to_string());
+        self.agent_config_instructions = cfg.custom_instructions;
+        self.agent_config_task = cfg.assigned_task;
+        self.agent_config_model_draft = p.provider_model;
+        self.ai_card_menu_participant_id = None;
+        self.active_modal = ActiveModal::AgentConfig;
+        self.active_input_field = ActiveInputField::AgentConfigInstructions;
+        cx.notify();
+    }
+
+    pub fn save_agent_config(&mut self, cx: &mut Context<Self>) {
+        let Some(pid) = self.agent_config_target_id.clone() else {
+            return;
+        };
+        let new_model = self.agent_config_model_draft.trim().to_string();
+        if !new_model.is_empty() {
+            if let Some(p) = self.participants.iter_mut().find(|p| p.id == pid) {
+                p.provider_model = new_model.clone();
+                if let Some(db) = &self.local_db {
+                    let _ = db.upsert_participant(p);
+                }
+            }
+            self.room_participants.insert(self.active_room.clone(), self.participants.clone());
+            if let Some(lp) = self.connected_local_models.iter_mut().find(|prof| {
+                pid == prof.id
+                    || pid == format!("local-{}", prof.id)
+            }) {
+                lp.model_id = new_model;
+                if let Some(db) = &self.local_db {
+                    let _ = db.upsert_local_model_profile(lp);
+                }
+            }
+        }
+        let mut meta = self.active_room_metadata();
+        let entry = meta.agent_configs.entry(pid).or_default();
+        entry.custom_instructions = self.agent_config_instructions.trim().to_string();
+        entry.assigned_task = self.agent_config_task.trim().to_string();
+        self.save_active_room_metadata(meta);
+        self.active_modal = ActiveModal::None;
+        self.active_input_field = ActiveInputField::ChatMessage;
+        self.set_toast("Saved agent configuration");
+        cx.notify();
+    }
+
+    pub fn switch_agent_local_model(&mut self, pid: &str, model_id: &str, cx: &mut Context<Self>) {
+        self.agent_config_model_draft = model_id.to_string();
+        if let Some(p) = self.participants.iter_mut().find(|p| p.id == pid) {
+            p.provider_model = model_id.to_string();
+            if let Some(db) = &self.local_db {
+                let _ = db.upsert_participant(p);
+            }
+        }
+        if let Some(lp) = self
+            .connected_local_models
+            .iter_mut()
+            .find(|prof| pid == prof.id || pid == format!("local-{}", prof.id))
+        {
+            lp.model_id = model_id.to_string();
+            if let Some(db) = &self.local_db {
+                let _ = db.upsert_local_model_profile(lp);
+            }
+        }
+        self.set_toast(format!("Switched model to {}", model_id));
+        cx.notify();
+    }
+
+    pub fn retry_agent_connection(&mut self, pid: &str, cx: &mut Context<Self>) {
+        self.ai_card_menu_participant_id = None;
+        let Some(p) = self.participants.iter().find(|x| x.id == pid).cloned() else {
+            return;
+        };
+        if let Some(lp) = self
+            .connected_local_models
+            .iter()
+            .find(|prof| p.id == prof.id || p.id == format!("local-{}", prof.id) || (!prof.handle.is_empty() && p.handle.eq_ignore_ascii_case(&prof.handle)))
+            .cloned()
+        {
+            if let Some(tx) = &self.cmd_tx {
+                let api_key = if lp.has_api_key {
+                    crate::local_models::load_endpoint_api_key(&lp.id).ok().flatten()
+                } else {
+                    None
+                };
+                self.ai_local_probe_seq += 1;
+                let _ = tx.try_send(BackendCommand::TestLocalEndpoint {
+                    request_id: self.ai_local_probe_seq,
+                    endpoint_url: lp.endpoint_url,
+                    protocol: lp.protocol,
+                    api_key,
+                    allow_non_loopback: self.ai_local_allow_remote,
+                });
+            }
+            self.set_toast(format!("Probing {} connection...", p.display_name));
+        } else if let Some(prov) = crate::webview::ProviderType::from_str_loose(&p.provider_model)
+            .or_else(|| crate::webview::ProviderType::from_str_loose(&p.display_name))
+        {
+            let prov_id = prov.as_str().to_string();
+            let attempt_id = format!("att-retry-{}-{}", prov_id, uuid_simple());
+            self.active_auth_attempts.insert(prov_id.clone(), attempt_id.clone());
+            self.provider_auth_states.insert(prov_id.clone(), ProviderAuthState::VerifyingSession);
+            if let Some(tx) = &self.cmd_tx {
+                let _ = tx.try_send(BackendCommand::VerifyBrowserSession {
+                    provider: prov_id,
+                    attempt_id,
+                });
+            }
+            self.set_toast(format!("Reconnecting {} session...", p.display_name));
+        } else {
+            self.set_toast(format!("Refreshed {}", p.display_name));
+        }
+        cx.notify();
+    }
+
+    pub fn ingest_shared_context_paths(&mut self, raw_paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        if raw_paths.is_empty() {
+            return;
+        }
+        self.context_upload_in_flight = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                let files = crate::attachments::collect_supported_files_from_paths(&raw_paths, 50);
+                let _ = tx.send(files);
+            });
+            let resolved_files = rx.await.unwrap_or_default();
+            let _ = this.update(cx, |app, cx| {
+                app.context_upload_in_flight = false;
+                if resolved_files.is_empty() {
+                    app.set_toast("No supported files found in selection.");
+                    cx.notify();
+                    return;
+                }
+                let storage_dir = crate::attachments::attachments_storage_dir();
+                let rid = app.ensure_active_room_persisted();
+                let rkind = app.active_room_kind().to_string();
+                let mut count = 0usize;
+                for p in &resolved_files {
+                    if let Ok(att) = crate::attachments::validate_and_stage_file(p, &storage_dir) {
+                        if let Some(db) = &app.local_db {
+                            let _ = db.register_shared_context_attachment(
+                                &rid,
+                                &rkind,
+                                "",
+                                "usr-current-operator",
+                                "Operator",
+                                &att,
+                            );
+                        }
+                        count += 1;
+                    }
+                }
+                if let Some(db) = &app.local_db {
+                    if let Ok(list) = db.load_room_shared_context(&rid, &rkind) {
+                        app.shared_files = list.clone();
+                        app.room_shared_context.insert(app.active_room.clone(), list);
+                    }
+                }
+                if count > 0 {
+                    app.set_toast(format!("Indexed {} file(s) into #{} Shared Context", count, app.active_room));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn add_folder_shared_context(&mut self, cx: &mut Context<Self>) {
+        self.sc_upload_menu_open = false;
+        self.room_quick_menu_open = false;
+        cx.spawn(async move |this, cx| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::attachments::pick_folder_native());
+            });
+            let picked = rx.await.unwrap_or_else(|_| Err("Cancelled".into()));
+            let _ = this.update(cx, |app, cx| {
+                if let Ok(Some(folder)) = picked {
+                    app.ingest_shared_context_paths(vec![folder], cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn toggle_shared_file_context_inclusion(&mut self, file_id: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        if let Some(pos) = meta.excluded_context_file_ids.iter().position(|id| id == file_id) {
+            meta.excluded_context_file_ids.remove(pos);
+            self.set_toast("Included file in AI context");
+        } else {
+            meta.excluded_context_file_ids.push(file_id.to_string());
+            self.set_toast("Excluded file from AI context");
+        }
+        self.save_active_room_metadata(meta);
+        self.shared_file_menu_id = None;
+        cx.notify();
+    }
+
+    pub fn toggle_file_agent_acl(&mut self, file_id: &str, pid: &str, cx: &mut Context<Self>) {
+        let mut meta = self.active_room_metadata();
+        let all_ai_ids: Vec<String> = self
+            .participants
+            .iter()
+            .filter(|p| p.principal_type != "HUMAN" && p.principal_type != "SYSTEM")
+            .map(|p| p.id.clone())
+            .collect();
+        let entry = meta
+            .file_allowed_agents
+            .entry(file_id.to_string())
+            .or_insert_with(|| all_ai_ids.clone());
+        if entry.is_empty() {
+            *entry = all_ai_ids;
+        }
+        if let Some(pos) = entry.iter().position(|id| id == pid) {
+            entry.remove(pos);
+        } else {
+            entry.push(pid.to_string());
+        }
+        self.save_active_room_metadata(meta);
+        cx.notify();
+    }
+
+    pub fn open_rename_shared_file(&mut self, file_id: &str, cx: &mut Context<Self>) {
+        let Some(fname) = self.shared_files.iter().find(|f| f.id == file_id).map(|f| f.filename.clone()) else {
+            return;
+        };
+        self.rename_file_target_id = Some(file_id.to_string());
+        self.rename_file_draft = fname;
+        self.shared_file_menu_id = None;
+        self.active_modal = ActiveModal::RenameSharedFile;
+        self.active_input_field = ActiveInputField::RenameSharedFileInput;
+        cx.notify();
+    }
+
+    pub fn confirm_rename_shared_file(&mut self, cx: &mut Context<Self>) {
+        let Some(fid) = self.rename_file_target_id.clone() else {
+            return;
+        };
+        let next_name = self.rename_file_draft.trim().to_string();
+        if next_name.is_empty() {
+            self.set_toast("Filename cannot be empty");
+            cx.notify();
+            return;
+        }
+        if let (Some(db), Some(rid)) = (&self.local_db, self.room_ids.get(&self.active_room)) {
+            let _ = db.rename_shared_context_item(rid, &fid, &next_name);
+        }
+        if let Some(f) = self.shared_files.iter_mut().find(|f| f.id == fid) {
+            f.filename = next_name.clone();
+        }
+        self.room_shared_context.insert(self.active_room.clone(), self.shared_files.clone());
+        self.active_modal = ActiveModal::None;
+        self.active_input_field = ActiveInputField::ChatMessage;
+        self.set_toast(format!("Renamed file to {}", next_name));
+        cx.notify();
+    }
+
+    pub fn batch_context_action(&mut self, action: &str, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.selected_shared_file_ids.iter().cloned().collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mut meta = self.active_room_metadata();
+        match action {
+            "include" => {
+                meta.excluded_context_file_ids.retain(|id| !ids.contains(id));
+                self.save_active_room_metadata(meta);
+                self.selected_shared_file_ids.clear();
+                self.set_toast(format!("Included {} file(s) in AI context", ids.len()));
+            }
+            "exclude" => {
+                for id in &ids {
+                    if !meta.excluded_context_file_ids.contains(id) {
+                        meta.excluded_context_file_ids.push(id.clone());
+                    }
+                }
+                self.save_active_room_metadata(meta);
+                self.selected_shared_file_ids.clear();
+                self.set_toast(format!("Excluded {} file(s) from AI context", ids.len()));
+            }
+            "remove" => {
+                let n = ids.len();
+                self.request_destructive_confirmation(
+                    PendingDestructiveAction::RemoveSharedFiles {
+                        file_ids: ids,
+                        summary: format!("Remove {} selected file(s) from #{} Shared Context?", n, self.active_room),
+                    },
+                    cx,
+                );
+                return;
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    pub fn request_destructive_confirmation(&mut self, action: PendingDestructiveAction, cx: &mut Context<Self>) {
+        self.dismiss_all_floating_overlays();
+        self.pending_destructive_action = Some(action);
+        self.active_modal = ActiveModal::ConfirmAction;
+        cx.notify();
+    }
+
+    pub fn confirm_destructive_action(&mut self, cx: &mut Context<Self>) {
+        let Some(action) = self.pending_destructive_action.take() else {
+            self.active_modal = ActiveModal::None;
+            cx.notify();
+            return;
+        };
+        match action {
+            PendingDestructiveAction::RemoveMember { participant } => {
+                let note = UiMessage {
+                    id: format!("sys-rm-{}", uuid_simple()),
+                    sender: "System".into(),
+                    sender_type: "SYSTEM".into(),
+                    badge: "SYSTEM".into(),
+                    role_subtitle: "Membership".into(),
+                    text: format!("Removed {} from #{}.", participant.display_name, self.active_room),
+                    timestamp: current_timestamp(),
+                    created_at_ms: crate::persistence::now_ms(),
+                    ..Default::default()
+                };
+                self.remove_and_persist_participant(&participant, Some(note));
+                self.set_toast(format!("Removed {} from room", participant.display_name));
+            }
+            PendingDestructiveAction::RemoveAgent { participant } => {
+                let note = UiMessage {
+                    id: format!("sys-rm-{}", uuid_simple()),
+                    sender: "System".into(),
+                    sender_type: "SYSTEM".into(),
+                    badge: "SYSTEM".into(),
+                    role_subtitle: "Room Roster".into(),
+                    text: format!("Removed {} from #{}.", participant.display_name, self.active_room),
+                    timestamp: current_timestamp(),
+                    created_at_ms: crate::persistence::now_ms(),
+                    ..Default::default()
+                };
+                self.remove_and_persist_participant(&participant, Some(note));
+                self.set_toast(format!("Removed {} from room", participant.display_name));
+            }
+            PendingDestructiveAction::RemoveSharedFiles { file_ids, .. } => {
+                if let (Some(db), Some(rid)) = (&self.local_db, self.room_ids.get(&self.active_room)) {
+                    for fid in &file_ids {
+                        let _ = db.remove_shared_context_item(rid, fid);
+                    }
+                }
+                let count = file_ids.len();
+                self.shared_files.retain(|f| !file_ids.contains(&f.id));
+                self.selected_shared_file_ids.retain(|id| !file_ids.contains(id));
+                self.room_shared_context.insert(self.active_room.clone(), self.shared_files.clone());
+                self.set_toast(format!("Removed {} file(s) from Shared Context", count));
+            }
+        }
+        self.active_modal = ActiveModal::None;
+        cx.notify();
+    }
+
+    pub fn export_room_json_bundle(&mut self, cx: &mut Context<Self>) {
+        let meta = self.active_room_metadata();
+        let bundle = serde_json::json!({
+            "room": self.active_room,
+            "description": meta.description,
+            "collaborative_mode": meta.collaborative_mode,
+            "shared_memory_enabled": meta.shared_memory_enabled,
+            "members": self.participants,
+            "shared_files": self.shared_files.iter().map(|f| serde_json::json!({
+                "id": f.id, "filename": f.filename, "type": f.file_type, "bytes": f.byte_size, "pinned": f.is_pinned
+            })).collect::<Vec<_>>(),
+            "message_count": self.messages.len(),
+        });
+        if let Ok(json_str) = serde_json::to_string_pretty(&bundle) {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(json_str));
+            self.room_quick_menu_open = false;
+            self.set_toast(format!("Copied #{} JSON workspace snapshot to clipboard", self.active_room));
         }
         cx.notify();
     }

@@ -121,59 +121,89 @@ fn tray_tile_palette(p: &UiParticipant) -> (String, u32, u32) {
     (icon.into(), tile_bg, tile_fg)
 }
 
-/// Samples a clockwise point `(x, y)` on a rounded rectangle perimeter `[0, w] x [0, h]`,
-/// starting at `(r, 0.0)` and wrapping smoothly for `t_norm` across `[0.0, 1.0]`.
-pub fn composer_perimeter_point(w: f32, h: f32, radius: f32, t_norm: f32) -> (f32, f32) {
+/// Maps normalized perimeter phase `t_norm` in `[0.0, 1.0)` along a rounded rectangle
+/// (`w x h`, corner `radius`) to `((x, y), (inward_nx, inward_ny))`, starting at `(r, 0.0)`.
+pub fn composer_perimeter_point_and_inward_normal(
+    w: f32,
+    h: f32,
+    radius: f32,
+    t_norm: f32,
+) -> ((f32, f32), (f32, f32)) {
     let r = radius.min(w * 0.45).min(h * 0.45).max(1.0);
     let top_len = (w - 2.0 * r).max(0.0);
     let side_len = (h - 2.0 * r).max(0.0);
     let arc_len = std::f32::consts::FRAC_PI_2 * r;
     let total = 2.0 * top_len + 2.0 * side_len + 4.0 * arc_len;
     if total <= 0.0 {
-        return (0.0, 0.0);
+        return ((0.0, 0.0), (0.0, 0.0));
     }
     let mut s = t_norm.rem_euclid(1.0) * total;
 
     if s <= top_len {
-        return (r + s, 0.0);
+        return ((r + s, 0.0), (0.0, 1.0));
     }
     s -= top_len;
 
     if s <= arc_len {
         let theta = -std::f32::consts::FRAC_PI_2 + (s / arc_len) * std::f32::consts::FRAC_PI_2;
-        return ((w - r) + r * theta.cos(), r + r * theta.sin());
+        let (c, sn) = (theta.cos(), theta.sin());
+        return (((w - r) + r * c, r + r * sn), (-c, -sn));
     }
     s -= arc_len;
 
     if s <= side_len {
-        return (w, r + s);
+        return ((w, r + s), (-1.0, 0.0));
     }
     s -= side_len;
 
     if s <= arc_len {
         let theta = (s / arc_len) * std::f32::consts::FRAC_PI_2;
-        return ((w - r) + r * theta.cos(), (h - r) + r * theta.sin());
+        let (c, sn) = (theta.cos(), theta.sin());
+        return (((w - r) + r * c, (h - r) + r * sn), (-c, -sn));
     }
     s -= arc_len;
 
     if s <= top_len {
-        return (w - r - s, h);
+        return ((w - r - s, h), (0.0, -1.0));
     }
     s -= top_len;
 
     if s <= arc_len {
         let theta = std::f32::consts::FRAC_PI_2 + (s / arc_len) * std::f32::consts::FRAC_PI_2;
-        return (r + r * theta.cos(), (h - r) + r * theta.sin());
+        let (c, sn) = (theta.cos(), theta.sin());
+        return ((r + r * c, (h - r) + r * sn), (-c, -sn));
     }
     s -= arc_len;
 
     if s <= side_len {
-        return (0.0, h - r - s);
+        return ((0.0, h - r - s), (1.0, 0.0));
     }
     s -= side_len;
 
     let theta = std::f32::consts::PI + (s / arc_len).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
-    (r + r * theta.cos(), r + r * theta.sin())
+    let (c, sn) = (theta.cos(), theta.sin());
+    ((r + r * c, r + r * sn), (-c, -sn))
+}
+
+/// Samples a clockwise point `(x, y)` on a rounded rectangle perimeter `[0, w] x [0, h]`,
+/// starting at `(r, 0.0)` and wrapping smoothly for `t_norm` across `[0.0, 1.0]`.
+pub fn composer_perimeter_point(w: f32, h: f32, radius: f32, t_norm: f32) -> (f32, f32) {
+    composer_perimeter_point_and_inward_normal(w, h, radius, t_norm).0
+}
+
+#[inline]
+fn rgb_f32(hex: u32) -> (f32, f32, f32) {
+    (
+        ((hex >> 16) & 0xff) as f32 / 255.0,
+        ((hex >> 8) & 0xff) as f32 / 255.0,
+        (hex & 0xff) as f32 / 255.0,
+    )
+}
+
+#[inline]
+fn lerp_rgb(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> (f32, f32, f32) {
+    let k = t.clamp(0.0, 1.0);
+    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
 }
 
 fn paint_composer_iridescent_rim(
@@ -189,71 +219,79 @@ fn paint_composer_iridescent_rim(
         return;
     }
 
-    const BEAM_FRAC: f32 = 0.24;
-    const SEGMENTS: usize = 16;
+    const BEAM_FRAC: f32 = 0.34;
     let base_alpha = if dark {
-        if focused { 0.96 } else { 0.78 }
+        if focused { 0.96 } else { 0.84 }
     } else if focused {
-        0.82
+        0.84
     } else {
-        0.58
+        0.64
     };
 
-    let paint_pass = |inset: f32, stroke_w: f32, alpha_scale: f32, seg_count: usize, window: &mut Window| {
-        let w = (bw - 2.0 * inset).max(20.0);
-        let h = (bh - 2.0 * inset).max(20.0);
-        let r = (17.0 - inset).max(4.0);
-        let ox = bounds.left() + px(inset);
-        let oy = bounds.top() + px(inset);
+    let (tail_c, mid_c, head_c) = if dark {
+        match current_theme_palette() {
+            ThemePalette::MidnightViolet => ((0.35, 0.68, 1.0), rgb_f32(ACCENT_PRIMARY()), rgb_f32(ACCENT_INK())),
+            ThemePalette::GraphiteTeal => ((0.32, 0.78, 0.98), rgb_f32(ACCENT_PRIMARY()), rgb_f32(ACCENT_INK())),
+            ThemePalette::ArcticBlue => ((0.40, 0.84, 1.0), rgb_f32(ACCENT_PRIMARY()), rgb_f32(ACCENT_INK())),
+            ThemePalette::ObsidianAmber => ((0.96, 0.62, 0.24), rgb_f32(ACCENT_PRIMARY()), rgb_f32(ACCENT_INK())),
+        }
+    } else {
+        (rgb_f32(ACCENT_PRIMARY()), rgb_f32(ACCENT_PRIMARY_HOVER()), (0.45, 0.40, 0.96))
+    };
+
+    let paint_ribbon = |inset: f32, thickness: f32, alpha_scale: f32, seg_count: usize, window: &mut Window| {
+        let ox = bounds.left();
+        let oy = bounds.top();
+        let steps_per_seg: usize = 2;
 
         for i in 0..seg_count {
             let u0 = i as f32 / seg_count as f32;
             let u1 = (i + 1) as f32 / seg_count as f32;
             let um = 0.5 * (u0 + u1);
 
-            let t0 = phase - BEAM_FRAC * (1.0 - u0);
-
-            let fade = (um * std::f32::consts::PI).sin().max(0.0).powf(1.35);
+            let fade = (um * std::f32::consts::PI).sin().max(0.0).powf(1.25);
             let a = fade * base_alpha * alpha_scale;
             if a <= 0.005 {
                 continue;
             }
 
-            let (cr, cg, cb) = if dark {
-                if um < 0.5 {
-                    let k = um * 2.0;
-                    (0.28 + 0.20 * k, 0.56 - 0.04 * k, 1.0)
-                } else {
-                    let k = (um - 0.5) * 2.0;
-                    (0.48 + 0.22 * k, 0.52 - 0.14 * k, 1.0 - 0.02 * k)
-                }
-            } else if um < 0.5 {
-                let k = um * 2.0;
-                (0.26 + 0.12 * k, 0.36 - 0.04 * k, 0.94)
+            let (cr, cg, cb) = if um < 0.5 {
+                lerp_rgb(tail_c, mid_c, um * 2.0)
             } else {
-                let k = (um - 0.5) * 2.0;
-                (0.38 + 0.16 * k, 0.32 - 0.10 * k, 0.94 - 0.04 * k)
+                lerp_rgb(mid_c, head_c, (um - 0.5) * 2.0)
             };
 
-            let (x0, y0) = composer_perimeter_point(w, h, r, t0);
-            let mut builder = PathBuilder::stroke(px(stroke_w));
-            builder.move_to(point(ox + px(x0), oy + px(y0)));
-            const SUB_STEPS: usize = 4;
-            for step in 1..=SUB_STEPS {
-                let s = step as f32 / SUB_STEPS as f32;
-                let t = phase - BEAM_FRAC * (1.0 - (u0 + (u1 - u0) * s))
-                    + if step == SUB_STEPS { 0.0012 } else { 0.0 };
-                let (xp, yp) = composer_perimeter_point(w, h, r, t);
-                builder.line_to(point(ox + px(xp), oy + px(yp)));
+            let mut out_pts = Vec::with_capacity(steps_per_seg + 1);
+            let mut in_pts = Vec::with_capacity(steps_per_seg + 1);
+            for s in 0..=steps_per_seg {
+                let frac = s as f32 / steps_per_seg as f32;
+                let u = u0 + (u1 - u0) * frac;
+                let t = phase - BEAM_FRAC * (1.0 - u);
+                let ((px0, py0), (nx, ny)) = composer_perimeter_point_and_inward_normal(bw, bh, 17.0, t);
+                out_pts.push(point(ox + px(px0 + nx * inset), oy + px(py0 + ny * inset)));
+                in_pts.push(point(
+                    ox + px(px0 + nx * (inset + thickness)),
+                    oy + px(py0 + ny * (inset + thickness)),
+                ));
             }
+
+            let mut builder = PathBuilder::fill();
+            builder.move_to(out_pts[0]);
+            for pt in out_pts.iter().skip(1) {
+                builder.line_to(*pt);
+            }
+            for pt in in_pts.iter().rev() {
+                builder.line_to(*pt);
+            }
+            builder.close();
             if let Ok(path) = builder.build() {
                 window.paint_path(path, Rgba { r: cr, g: cg, b: cb, a });
             }
         }
     };
 
-    paint_pass(1.35, 2.8, 0.24, 14, window);
-    paint_pass(0.75, 1.5, 1.0, SEGMENTS, window);
+    paint_ribbon(0.5, 4.0, 0.25, 36, window);
+    paint_ribbon(0.5, 1.7, 1.0, 44, window);
 }
 
 impl GlobalChatApp {
@@ -315,6 +353,55 @@ impl GlobalChatApp {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    // Optional Edit Banner
+                    .when_some(self.editing_message_id.clone(), |box_elem, _| {
+                        box_elem.child(
+                            div()
+                                .id("composer-edit-banner")
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .px_3()
+                                .py_1p5()
+                                .rounded_lg()
+                                .bg(rgb(ACCENT_SOFT_BG()))
+                                .border_1()
+                                .border_color(rgb(ACCENT_SOFT_BORDER()))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(crate::icons::control_icon("edit").size(px(13.0)).text_color(rgb(ACCENT_INK())))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(ACCENT_INK()))
+                                                .child("Editing message · Enter to save, Esc to cancel"),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("btn-cancel-edit-banner").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(20.0))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .hover(|s| s.bg(rgb(BG_ACTIVE_ROW())))
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(rgb(INK_MUTED()))
+                                        .child("×")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_edit_message(cx);
+                                        })),
+                                ),
+                        )
+                    })
                     // Optional Reply Banner
                     .when_some(self.replying_to.clone(), |box_elem, (reply_sender, reply_text)| {
                         box_elem.child(
@@ -853,7 +940,7 @@ impl GlobalChatApp {
                                                     .child(
                                                         div()
                                                             .id("btn-send-capsule").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
-                                                            .tooltip(simple_tooltip(if can_send { "Send message (Enter)" } else { "Type a message or attach a file" }))
+                                                            .tooltip(simple_tooltip(if self.editing_message_id.is_some() { "Save edit (Enter)" } else if can_send { "Send message (Enter)" } else { "Type a message or attach a file" }))
                                                             .flex()
                                                             .items_center()
                                                             .justify_center()
@@ -865,7 +952,7 @@ impl GlobalChatApp {
                                                             .bg(if can_send { rgb(ACCENT_PRIMARY()) } else { rgba(COMPOSER_CIRCLE_GLASS()) })
                                                             .hover(|s| if can_send { s.bg(rgb(ACCENT_PRIMARY_HOVER())) } else { s.bg(rgba(COMPOSER_CIRCLE_GLASS_HOVER())) })
                                                             .cursor(CursorStyle::PointingHand)
-                                                            .child(crate::icons::control_icon("send").size(px(14.0)).text_color(rgb(if can_send { 0xffffff } else { INK_SECONDARY() })))
+                                                            .child(crate::icons::control_icon("send").size(px(14.0)).text_color(rgb(if can_send { ACCENT_ON_PRIMARY() } else { INK_SECONDARY() })))
                                                             .on_click(cx.listener(|this, _, window, cx| {
                                                                 this.dismiss_all_floating_overlays();
                                                                 this.active_input_field = ActiveInputField::ChatMessage;
@@ -908,7 +995,7 @@ impl GlobalChatApp {
                                                 .size_full()
                                                 .with_animation(
                                                     "composer-rim-orbit-anim",
-                                                    Animation::new(Duration::from_millis(4200)).repeat(),
+                                                    Animation::new(Duration::from_millis(3600)).repeat(),
                                                     move |el, delta| el.child(rim_canvas(delta)),
                                                 )
                                                 .into_any_element()
@@ -979,14 +1066,14 @@ impl GlobalChatApp {
                                                     (
                                                         (STATUS_READY_BG() << 8) | 0xff,
                                                         (STATUS_READY_BORDER() << 8) | 0xff,
-                                                        STATUS_READY_DOT,
+                                                        STATUS_READY_DOT_COLOR(),
                                                         STATUS_READY_INK(),
                                                     )
                                                 } else if is_connecting {
                                                     (
                                                         (STATUS_WARN_BG() << 8) | 0xff,
                                                         (STATUS_WARN_BORDER() << 8) | 0xff,
-                                                        STATUS_WARN_INK(),
+                                                        STATUS_WARN_DOT_COLOR(),
                                                         STATUS_WARN_INK(),
                                                     )
                                                 } else {

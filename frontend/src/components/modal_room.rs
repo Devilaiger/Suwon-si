@@ -15,6 +15,13 @@ impl GlobalChatApp {
             ActiveModal::ConfirmDisbandRoom => self.render_confirm_disband_modal(vp_w, vp_h, cx).into_any_element(),
             ActiveModal::Inbox => self.render_inbox_modal(vp_w, vp_h, cx).into_any_element(),
             ActiveModal::ContextInspector => self.render_context_inspector_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::PromptLibrary => self.render_prompt_library_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::Documents => self.render_documents_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::History => self.render_history_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::AgentConfig => self.render_agent_config_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::RoomPermissions => self.render_room_permissions_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::RenameSharedFile => self.render_rename_shared_file_modal(vp_w, vp_h, cx).into_any_element(),
+            ActiveModal::ConfirmAction => self.render_confirm_action_modal(vp_w, vp_h, cx).into_any_element(),
             _ => div().id("room-modal-none").into_any_element(),
         }
     }
@@ -344,7 +351,7 @@ impl GlobalChatApp {
                                     .hover(|s| s.bg(if can_submit { rgb(crate::theme::ACCENT_PRIMARY_HOVER()) } else { rgb(crate::theme::INK_SUBTLE()) }))
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(0xffffff))
+                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
                                     .child(if self.room_create_in_flight {
                                         "Creating..."
                                     } else if is_create {
@@ -1129,6 +1136,1686 @@ impl GlobalChatApp {
                                 .child("No exchanges have triggered persistent compaction or thread creation for this room+agent yet. Recent turns (latest 4 exchanges) remain in active room memory automatically."),
                         )
                     }),
+            )
+            .into_any_element()
+    }
+
+    fn render_prompt_library_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let query = self.prompt_lib_search.trim().to_lowercase();
+        let active_cat = self.prompt_lib_category.clone();
+        let all_templates = self.all_prompt_templates();
+        let filtered: Vec<_> = all_templates
+            .into_iter()
+            .filter(|t| active_cat == "All" || t.category.eq_ignore_ascii_case(&active_cat))
+            .filter(|t| {
+                query.is_empty()
+                    || t.title.to_lowercase().contains(&query)
+                    || t.prompt.to_lowercase().contains(&query)
+                    || t.category.to_lowercase().contains(&query)
+            })
+            .collect();
+        let search_focused = self.active_input_field == ActiveInputField::PromptLibrarySearch;
+        let title_focused = self.active_input_field == ActiveInputField::PromptTitleInput;
+        let body_focused = self.active_input_field == ActiveInputField::PromptBodyInput;
+        let composer_has_draft = !self.composer_editor.read(cx).text().trim().is_empty();
+
+        div()
+            .id("prompt-library-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.active_modal = ActiveModal::None;
+                this.active_input_field = ActiveInputField::ChatMessage;
+                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("prompt-library-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 680.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 660.0)))
+                    .p_6()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .child(crate::icons::control_icon("book").size(px(18.0)).text_color(rgb(crate::theme::ACCENT_INK())))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Prompt Library"))
+                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Reusable multi-agent templates and saved prompts")),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(composer_has_draft && !self.prompt_lib_new_open, |row| {
+                                        row.child(
+                                            div()
+                                                .id("btn-prompt-lib-save-draft")
+                                                .cursor_pointer()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded_lg()
+                                                .bg(rgb(crate::theme::ACCENT_SOFT_BG()))
+                                                .border_1()
+                                                .border_color(rgb(crate::theme::ACCENT_SOFT_BORDER()))
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(rgb(crate::theme::ACCENT_INK()))
+                                                .child("Save draft")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.open_prompt_library(true, cx);
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .id("btn-prompt-lib-new")
+                                            .cursor_pointer()
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_lg()
+                                            .bg(rgb(if self.prompt_lib_new_open { crate::theme::BG_SUBTLE() } else { crate::theme::ACCENT_PRIMARY() }))
+                                            .hover(|s| s.opacity(0.92))
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(rgb(if self.prompt_lib_new_open { crate::theme::INK_PRIMARY() } else { crate::theme::ACCENT_ON_PRIMARY() }))
+                                            .child(if self.prompt_lib_new_open { "Cancel new" } else { "+ New prompt" })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.prompt_lib_new_open = !this.prompt_lib_new_open;
+                                                this.active_input_field = if this.prompt_lib_new_open {
+                                                    ActiveInputField::PromptTitleInput
+                                                } else {
+                                                    ActiveInputField::PromptLibrarySearch
+                                                };
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-close-prompt-library")
+                                            .cursor_pointer()
+                                            .size(px(28.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                            .text_xs()
+                                            .text_color(rgb(crate::theme::INK_MUTED()))
+                                            .child("✕")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.active_modal = ActiveModal::None;
+                                                this.active_input_field = ActiveInputField::ChatMessage;
+                                                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                                window.focus(&fh);
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    // Inline create-template form
+                    .when(self.prompt_lib_new_open, |card| {
+                        card.child(
+                            div()
+                                .id("prompt-lib-create-panel")
+                                .p_3p5()
+                                .rounded_xl()
+                                .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                .border_1()
+                                .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                                .flex()
+                                .flex_col()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .id("input-prompt-lib-title")
+                                                .cursor_text()
+                                                .flex_1()
+                                                .px_3()
+                                                .py_1p5()
+                                                .rounded_lg()
+                                                .bg(rgb(crate::theme::BG_CANVAS()))
+                                                .border_1()
+                                                .border_color(rgb(if title_focused { crate::theme::ACCENT_PRIMARY() } else { crate::theme::BORDER_SUBTLE() }))
+                                                .text_xs()
+                                                .text_color(rgb(if self.prompt_lib_new_title.is_empty() { crate::theme::INK_MUTED() } else { crate::theme::INK_PRIMARY() }))
+                                                .child(if self.prompt_lib_new_title.is_empty() {
+                                                    "Template title (e.g. Security audit)...".to_string()
+                                                } else {
+                                                    self.prompt_lib_new_title.clone()
+                                                })
+                                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                                    this.active_input_field = ActiveInputField::PromptTitleInput;
+                                                    window.focus(&this.focus_handle);
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .children(["Custom", "Summary", "Code", "Design", "Research"].into_iter().map(|cat| {
+                                                    let active = self.prompt_lib_new_category == cat;
+                                                    div()
+                                                        .id(SharedString::from(format!("plib-new-cat-{cat}")))
+                                                        .cursor_pointer()
+                                                        .px_2()
+                                                        .py_1()
+                                                        .rounded_md()
+                                                        .bg(rgb(if active { crate::theme::ACCENT_SOFT_BG() } else { crate::theme::BG_SUBTLE() }))
+                                                        .text_size(px(11.0))
+                                                        .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                                        .text_color(rgb(if active { crate::theme::ACCENT_INK() } else { crate::theme::INK_SECONDARY() }))
+                                                        .child(cat)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.prompt_lib_new_category = cat.into();
+                                                            cx.notify();
+                                                        }))
+                                                })),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("input-prompt-lib-body")
+                                        .cursor_text()
+                                        .min_h(px(64.0))
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_lg()
+                                        .bg(rgb(crate::theme::BG_CANVAS()))
+                                        .border_1()
+                                        .border_color(rgb(if body_focused { crate::theme::ACCENT_PRIMARY() } else { crate::theme::BORDER_SUBTLE() }))
+                                        .text_xs()
+                                        .text_color(rgb(if self.prompt_lib_new_body.is_empty() { crate::theme::INK_MUTED() } else { crate::theme::INK_PRIMARY() }))
+                                        .child(if self.prompt_lib_new_body.is_empty() {
+                                            "Click here and type the reusable prompt text...".to_string()
+                                        } else {
+                                            self.prompt_lib_new_body.clone()
+                                        })
+                                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                            this.active_input_field = ActiveInputField::PromptBodyInput;
+                                            window.focus(&this.focus_handle);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .id("btn-prompt-lib-save-confirm")
+                                                .cursor_pointer()
+                                                .px_3()
+                                                .py_1p5()
+                                                .rounded_lg()
+                                                .bg(rgb(crate::theme::ACCENT_PRIMARY()))
+                                                .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
+                                                .child("Save template")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.save_custom_prompt_template(cx);
+                                                })),
+                                        ),
+                                ),
+                        )
+                    })
+                    // Search + Category filter row
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("input-prompt-lib-search")
+                                    .cursor_text()
+                                    .flex_1()
+                                    .min_w(px(180.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_3()
+                                    .py_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(crate::theme::BG_CANVAS()))
+                                    .border_1()
+                                    .border_color(rgb(if search_focused { crate::theme::ACCENT_PRIMARY() } else { crate::theme::BORDER_SUBTLE() }))
+                                    .child(crate::icons::control_icon("search").size(px(13.0)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_xs()
+                                            .text_color(rgb(if self.prompt_lib_search.is_empty() { crate::theme::INK_MUTED() } else { crate::theme::INK_PRIMARY() }))
+                                            .child(if self.prompt_lib_search.is_empty() {
+                                                "Filter templates...".to_string()
+                                            } else {
+                                                self.prompt_lib_search.clone()
+                                            }),
+                                    )
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                        this.active_input_field = ActiveInputField::PromptLibrarySearch;
+                                        window.focus(&this.focus_handle);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1()
+                                    .children(["All", "Summary", "Code", "Design", "Research", "Custom"].into_iter().map(|cat| {
+                                        let active = active_cat == cat;
+                                        div()
+                                            .id(SharedString::from(format!("plib-cat-{cat}")))
+                                            .cursor_pointer()
+                                            .px_2p5()
+                                            .py_1()
+                                            .rounded_full()
+                                            .border_1()
+                                            .border_color(rgb(if active { crate::theme::ACCENT_SOFT_BORDER() } else { crate::theme::BORDER_HAIRLINE() }))
+                                            .bg(rgb(if active { crate::theme::ACCENT_SOFT_BG() } else { crate::theme::BG_SUBTLE() }))
+                                            .hover(|s| s.bg(rgb(crate::theme::BG_HOVER())))
+                                            .text_xs()
+                                            .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                            .text_color(rgb(if active { crate::theme::ACCENT_INK() } else { crate::theme::INK_SECONDARY() }))
+                                            .child(cat)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.prompt_lib_category = cat.into();
+                                                cx.notify();
+                                            }))
+                                    })),
+                            ),
+                    )
+                    // Template list
+                    .child(
+                        div()
+                            .id("prompt-lib-scroll")
+                            .flex_1()
+                            .min_h(px(180.0))
+                            .max_h(px(400.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .when(filtered.is_empty(), |list| {
+                                list.child(
+                                    div()
+                                        .p_6()
+                                        .rounded_xl()
+                                        .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("No matching templates"))
+                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Try another category or save your own prompt template.")),
+                                )
+                            })
+                            .children(filtered.into_iter().enumerate().map(|(idx, tmpl)| {
+                                let prompt_text = tmpl.prompt.clone();
+                                let tmpl_id = tmpl.id.clone();
+                                let is_builtin = tmpl.is_builtin;
+                                div()
+                                    .id(("prompt-lib-item", idx))
+                                    .p_3()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                    .border_1()
+                                    .border_color(rgb(crate::theme::BORDER_HAIRLINE()))
+                                    .hover(|s| s.border_color(rgb(crate::theme::BORDER_SUBTLE())))
+                                    .flex()
+                                    .items_start()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child(tmpl.title))
+                                                    .child(crate::theme::compact_badge(&tmpl.category, crate::theme::BG_SUBTLE(), crate::theme::INK_MUTED(), None))
+                                                    .when(!is_builtin, |row| {
+                                                        row.child(crate::theme::compact_badge("Saved", crate::theme::ACCENT_SOFT_BG(), crate::theme::ACCENT_INK(), None))
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .line_height(rems(1.4))
+                                                    .text_color(rgb(crate::theme::INK_SECONDARY()))
+                                                    .child(tmpl.prompt),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .flex_shrink_0()
+                                            .when(!is_builtin, |row| {
+                                                row.child(
+                                                    div()
+                                                        .id(("btn-del-prompt", idx))
+                                                        .cursor_pointer()
+                                                        .size(px(28.0))
+                                                        .rounded_lg()
+                                                        .bg(rgb(crate::theme::BG_SUBTLE()))
+                                                        .hover(|s| s.bg(rgb(crate::theme::STATUS_DANGER_BG())))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .child(crate::icons::control_icon("trash").size(px(13.0)).text_color(rgb(crate::theme::INK_MUTED())))
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.delete_custom_prompt_template(&tmpl_id, cx);
+                                                        })),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .id(("btn-use-prompt", idx))
+                                                    .cursor_pointer()
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_lg()
+                                                    .bg(rgb(crate::theme::ACCENT_PRIMARY()))
+                                                    .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
+                                                    .text_xs()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
+                                                    .child("Use")
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.active_modal = ActiveModal::None;
+                                                        this.apply_starter_prompt(&prompt_text, cx);
+                                                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                                        window.focus(&fh);
+                                                    })),
+                                            ),
+                                    )
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_documents_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let query = self.docs_modal_search.trim().to_lowercase();
+        let active_filter = self.docs_modal_filter.clone();
+        let search_focused = self.active_input_field == ActiveInputField::DocumentsModalSearch;
+
+        let mut entries: Vec<(String, UiSharedFile)> = Vec::new();
+        for (room, files) in &self.room_shared_context {
+            for f in files {
+                entries.push((room.clone(), f.clone()));
+            }
+        }
+        for f in &self.shared_files {
+            if !entries.iter().any(|(r, ef)| r == &self.active_room && ef.id == f.id) {
+                entries.push((self.active_room.clone(), f.clone()));
+            }
+        }
+
+        let filtered: Vec<(String, UiSharedFile)> = entries
+            .into_iter()
+            .filter(|(room, f)| {
+                let ft = f.file_type.to_uppercase();
+                let cat_ok = match active_filter.as_str() {
+                    "Images" => ft == "IMAGE" || ft == "PNG" || ft == "JPG" || ft == "JPEG" || ft == "WEBP",
+                    "Code" => ft == "CODE" || ft == "RUST" || ft == "PY" || ft == "JS" || ft == "TS" || ft == "JSON",
+                    "Docs" => ft == "PDF" || ft == "DOCX" || ft == "MD" || ft == "TXT" || ft == "CSV" || ft == "XLSX",
+                    _ => true,
+                };
+                let q_ok = query.is_empty()
+                    || f.filename.to_lowercase().contains(&query)
+                    || room.to_lowercase().contains(&query)
+                    || ft.to_lowercase().contains(&query);
+                cat_ok && q_ok
+            })
+            .collect();
+
+        div()
+            .id("documents-modal-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.active_modal = ActiveModal::None;
+                this.active_input_field = ActiveInputField::ChatMessage;
+                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("documents-modal-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 660.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 640.0)))
+                    .p_6()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .child(crate::icons::control_icon("file").size(px(18.0)).text_color(rgb(crate::theme::ACCENT_INK())))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Workspace Documents"))
+                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Shared files and artifacts across all spaces")),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-close-documents")
+                                    .cursor_pointer()
+                                    .size(px(28.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_MUTED()))
+                                    .child("✕")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("input-documents-search")
+                                    .cursor_text()
+                                    .flex_1()
+                                    .min_w(px(180.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_3()
+                                    .py_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(crate::theme::BG_CANVAS()))
+                                    .border_1()
+                                    .border_color(rgb(if search_focused { crate::theme::ACCENT_PRIMARY() } else { crate::theme::BORDER_SUBTLE() }))
+                                    .child(crate::icons::control_icon("search").size(px(13.0)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_xs()
+                                            .text_color(rgb(if self.docs_modal_search.is_empty() { crate::theme::INK_MUTED() } else { crate::theme::INK_PRIMARY() }))
+                                            .child(if self.docs_modal_search.is_empty() {
+                                                "Search files or rooms...".to_string()
+                                            } else {
+                                                self.docs_modal_search.clone()
+                                            }),
+                                    )
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                        this.active_input_field = ActiveInputField::DocumentsModalSearch;
+                                        window.focus(&this.focus_handle);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .children(["All", "Docs", "Code", "Images"].into_iter().map(|cat| {
+                                        let active = active_filter == cat;
+                                        div()
+                                            .id(SharedString::from(format!("docs-cat-{cat}")))
+                                            .cursor_pointer()
+                                            .px_2p5()
+                                            .py_1()
+                                            .rounded_full()
+                                            .border_1()
+                                            .border_color(rgb(if active { crate::theme::ACCENT_SOFT_BORDER() } else { crate::theme::BORDER_HAIRLINE() }))
+                                            .bg(rgb(if active { crate::theme::ACCENT_SOFT_BG() } else { crate::theme::BG_SUBTLE() }))
+                                            .hover(|s| s.bg(rgb(crate::theme::BG_HOVER())))
+                                            .text_xs()
+                                            .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                            .text_color(rgb(if active { crate::theme::ACCENT_INK() } else { crate::theme::INK_SECONDARY() }))
+                                            .child(cat)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.docs_modal_filter = cat.into();
+                                                cx.notify();
+                                            }))
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("documents-modal-scroll")
+                            .flex_1()
+                            .min_h(px(180.0))
+                            .max_h(px(420.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .when(filtered.is_empty(), |list| {
+                                list.child(
+                                    div()
+                                        .p_6()
+                                        .rounded_xl()
+                                        .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("No shared documents found"))
+                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Attach or share files inside any room to browse them here.")),
+                                )
+                            })
+                            .children(filtered.into_iter().enumerate().map(|(idx, (room_name, file))| {
+                                let room_jump = room_name.clone();
+                                let file_preview = file.clone();
+                                let ft = file.file_type.clone();
+                                div()
+                                    .id(("doc-modal-row", idx))
+                                    .p_3()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                    .border_1()
+                                    .border_color(rgb(crate::theme::BORDER_HAIRLINE()))
+                                    .hover(|s| s.border_color(rgb(crate::theme::BORDER_SUBTLE())))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .flex()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .child(
+                                                div()
+                                                    .size(px(32.0))
+                                                    .rounded_lg()
+                                                    .bg(rgb(crate::theme::BG_SUBTLE()))
+                                                    .border_1()
+                                                    .border_color(rgb(crate::theme::BORDER_HAIRLINE()))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(crate::icons::control_icon("file").size(px(14.0))),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap_0p5()
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_PRIMARY())).truncate().child(file.filename))
+                                                            .child(crate::theme::compact_badge(&ft, crate::theme::BG_SUBTLE(), crate::theme::INK_MUTED(), None)),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(rgb(crate::theme::INK_MUTED()))
+                                                            .truncate()
+                                                            .child(format!("#{} · {}", room_name, file.size_or_info)),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .flex_shrink_0()
+                                            .child(
+                                                div()
+                                                    .id(("btn-doc-open-room", idx))
+                                                    .cursor_pointer()
+                                                    .px_2p5()
+                                                    .py_1()
+                                                    .rounded_lg()
+                                                    .bg(rgb(crate::theme::BG_SUBTLE()))
+                                                    .hover(|s| s.bg(rgb(crate::theme::BG_HOVER())))
+                                                    .text_xs()
+                                                    .text_color(rgb(crate::theme::INK_SECONDARY()))
+                                                    .child("Go to room")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.active_modal = ActiveModal::None;
+                                                        this.switch_room(&room_jump, cx);
+                                                    })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("btn-doc-preview", idx))
+                                                    .cursor_pointer()
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_lg()
+                                                    .bg(rgb(crate::theme::ACCENT_PRIMARY()))
+                                                    .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
+                                                    .text_xs()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
+                                                    .child("Preview")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.open_file_viewer_shared(&file_preview, cx);
+                                                    })),
+                                            ),
+                                    )
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_history_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let query = self.history_modal_search.trim().to_lowercase();
+        let search_focused = self.active_input_field == ActiveInputField::HistoryModalSearch;
+        let now_ms = crate::persistence::now_ms();
+
+        #[derive(Clone)]
+        struct HistRow {
+            room_name: String,
+            msg_count: usize,
+            latest_ts_ms: i64,
+            age_label: String,
+            bucket: &'static str,
+            preview_sender: String,
+            preview_text: String,
+            match_msg_id: Option<String>,
+        }
+
+        let mut rows: Vec<HistRow> = Vec::new();
+        let mut seen_rooms = std::collections::HashSet::new();
+        let mut collect_room = |room_name: &str, msgs: &[UiMessage]| {
+            if msgs.is_empty() || !seen_rooms.insert(room_name.to_string()) {
+                return;
+            }
+            let matched = if query.is_empty() {
+                msgs.last()
+            } else {
+                msgs.iter().rev().find(|m| {
+                    room_name.to_lowercase().contains(&query)
+                        || m.text.to_lowercase().contains(&query)
+                        || m.sender.to_lowercase().contains(&query)
+                })
+            };
+            let Some(msg) = matched else { return; };
+            let ts = msg.created_at_ms;
+            let diff_secs = if ts > 0 && now_ms > ts { (now_ms - ts) / 1000 } else { i64::MAX };
+            let bucket = if diff_secs < 86_400 {
+                "Today"
+            } else if diff_secs < 172_800 {
+                "Yesterday"
+            } else if diff_secs < 604_800 {
+                "7 Days Ago"
+            } else {
+                "Earlier"
+            };
+            let age_label = crate::time::compact_relative_age(ts, now_ms).unwrap_or_else(|| msg.timestamp.clone());
+            let preview_text: String = msg.text.trim().chars().take(120).collect();
+            rows.push(HistRow {
+                room_name: room_name.to_string(),
+                msg_count: msgs.len(),
+                latest_ts_ms: ts,
+                age_label,
+                bucket,
+                preview_sender: msg.sender.clone(),
+                preview_text,
+                match_msg_id: if query.is_empty() { None } else { Some(msg.id.clone()) },
+            });
+        };
+
+        collect_room(&self.active_room, &self.messages);
+        for (room_name, msgs) in &self.channel_history {
+            collect_room(room_name, msgs);
+        }
+        rows.sort_by(|a, b| b.latest_ts_ms.cmp(&a.latest_ts_ms));
+
+        div()
+            .id("history-modal-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.active_modal = ActiveModal::None;
+                this.active_input_field = ActiveInputField::ChatMessage;
+                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("history-modal-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 660.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 640.0)))
+                    .p_6()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .child(crate::icons::control_icon("history").size(px(18.0)).text_color(rgb(crate::theme::ACCENT_INK())))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(div().text_lg().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Conversation History"))
+                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Time-grouped threads and messages across spaces & DMs")),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-close-history")
+                                    .cursor_pointer()
+                                    .size(px(28.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_MUTED()))
+                                    .child("✕")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("input-history-search")
+                            .cursor_text()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_1p5()
+                            .rounded_lg()
+                            .bg(rgb(crate::theme::BG_CANVAS()))
+                            .border_1()
+                            .border_color(rgb(if search_focused { crate::theme::ACCENT_PRIMARY() } else { crate::theme::BORDER_SUBTLE() }))
+                            .child(crate::icons::control_icon("search").size(px(13.0)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(rgb(if self.history_modal_search.is_empty() { crate::theme::INK_MUTED() } else { crate::theme::INK_PRIMARY() }))
+                                    .child(if self.history_modal_search.is_empty() {
+                                        "Filter history by room, participant, or message...".to_string()
+                                    } else {
+                                        self.history_modal_search.clone()
+                                    }),
+                            )
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                this.active_input_field = ActiveInputField::HistoryModalSearch;
+                                window.focus(&this.focus_handle);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("history-modal-scroll")
+                            .flex_1()
+                            .min_h(px(180.0))
+                            .max_h(px(420.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .when(rows.is_empty(), |list| {
+                                list.child(
+                                    div()
+                                        .p_6()
+                                        .rounded_xl()
+                                        .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("No matching conversation history"))
+                                        .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Messages from your active spaces and DMs will appear here.")),
+                                )
+                            })
+                            .children(rows.into_iter().enumerate().map(|(idx, row)| {
+                                let room_jump = row.room_name.clone();
+                                let msg_jump = row.match_msg_id.clone();
+                                let is_dm = row.room_name.starts_with("DM: ");
+                                let display_room = row.room_name.strip_prefix("DM: ").unwrap_or(&row.room_name).to_string();
+                                div()
+                                    .id(("hist-modal-row", idx))
+                                    .cursor_pointer()
+                                    .p_3()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CARD_SUBTLE()))
+                                    .border_1()
+                                    .border_color(rgb(crate::theme::BORDER_HAIRLINE()))
+                                    .hover(|s| s.bg(rgb(crate::theme::BG_HOVER())).border_color(rgb(crate::theme::BORDER_SUBTLE())))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child(format!("{}{}", if is_dm { "@ " } else { "# " }, display_room)))
+                                                    .child(crate::theme::compact_badge(row.bucket, crate::theme::BG_SUBTLE(), crate::theme::INK_MUTED(), None))
+                                                    .child(div().text_size(px(10.0)).text_color(rgb(crate::theme::INK_SUBTLE())).child(format!("{} msgs", row.msg_count))),
+                                            )
+                                            .child(div().text_size(px(11.0)).text_color(rgb(crate::theme::INK_MUTED())).child(row.age_label)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(crate::theme::INK_SECONDARY()))
+                                            .truncate()
+                                            .child(format!("{}: {}", row.preview_sender, if row.preview_text.is_empty() { "(attachment)" } else { &row.preview_text })),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        this.switch_room(&room_jump, cx);
+                                        if let Some(mid) = &msg_jump {
+                                            this.pending_scroll_message = Some(mid.clone());
+                                            this.highlighted_message_id = Some(mid.clone());
+                                        }
+                                        let fh = this.composer_editor.read(cx).focus_handle.clone();
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_agent_config_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let Some(pid) = self.agent_config_target_id.clone() else {
+            return div().id("agent-cfg-empty").into_any_element();
+        };
+        let Some(agent) = self.participants.iter().find(|p| p.id == pid).cloned() else {
+            return div().id("agent-cfg-missing").into_any_element();
+        };
+        let cfg = self.agent_config_for(&pid);
+        let model_focused = self.active_input_field == ActiveInputField::AgentConfigModel;
+        let inst_focused = self.active_input_field == ActiveInputField::AgentConfigInstructions;
+        let task_focused = self.active_input_field == ActiveInputField::AgentConfigTask;
+        let local_choices: Vec<String> = self
+            .ai_local_discovered_models
+            .iter()
+            .map(|m| m.id.clone())
+            .take(6)
+            .collect();
+        let pid_mem = pid.clone();
+        let pid_ctx = pid.clone();
+        let pid_en = pid.clone();
+        let pid_def = pid.clone();
+
+        div()
+            .id("agent-cfg-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.active_modal = ActiveModal::None;
+                this.active_input_field = ActiveInputField::ChatMessage;
+                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("agent-cfg-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 540.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 640.0)))
+                    .overflow_y_scroll()
+                    .p_6()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(div().text_base().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child(format!("Configure {}", agent.display_name)))
+                                    .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child(format!("{} · Priority #{}", agent.handle, cfg.priority))),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-close-agent-cfg")
+                                    .cursor_pointer()
+                                    .size(px(26.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_MUTED()))
+                                    .child("✕")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    // Quick toggles: Enabled, Default, Memory, Shared Context
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .id("cfg-toggle-enabled")
+                                    .cursor_pointer()
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_lg()
+                                    .bg(if cfg.enabled { rgb(crate::theme::STATUS_READY_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(if cfg.enabled { rgb(crate::theme::STATUS_READY_INK()) } else { rgb(crate::theme::INK_MUTED()) })
+                                    .child(if cfg.enabled { "Status: Enabled" } else { "Status: Paused" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_agent_enabled(&pid_en, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("cfg-toggle-default")
+                                    .cursor_pointer()
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_lg()
+                                    .bg(if cfg.is_default { rgb(crate::theme::ACCENT_SOFT_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(if cfg.is_default { rgb(crate::theme::ACCENT_INK()) } else { rgb(crate::theme::INK_SECONDARY()) })
+                                    .child(if cfg.is_default { "★ Default Agent" } else { "Set Default" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_default_agent(&pid_def, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("cfg-toggle-mem")
+                                    .cursor_pointer()
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_lg()
+                                    .bg(if cfg.memory_enabled { rgb(crate::theme::ACCENT_SOFT_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                    .text_xs()
+                                    .text_color(if cfg.memory_enabled { rgb(crate::theme::ACCENT_INK()) } else { rgb(crate::theme::INK_MUTED()) })
+                                    .child(if cfg.memory_enabled { "Memory: On" } else { "Memory: Off" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_agent_memory(&pid_mem, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("cfg-toggle-ctx")
+                                    .cursor_pointer()
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_lg()
+                                    .bg(if cfg.shared_context_access { rgb(crate::theme::ACCENT_SOFT_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                    .text_xs()
+                                    .text_color(if cfg.shared_context_access { rgb(crate::theme::ACCENT_INK()) } else { rgb(crate::theme::INK_MUTED()) })
+                                    .child(if cfg.shared_context_access { "Shared Context: On" } else { "Shared Context: Off" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_agent_context_access(&pid_ctx, cx);
+                                    })),
+                            ),
+                    )
+                    // Model field + optional discovered chips
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("Selected Model / Runtime"))
+                            .child(
+                                div()
+                                    .id("input-agent-cfg-model")
+                                    .cursor_text()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CANVAS()))
+                                    .border_1()
+                                    .border_color(if model_focused { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_HAIRLINE()) })
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_PRIMARY()))
+                                    .child(if self.agent_config_model_draft.is_empty() {
+                                        "Enter model identifier...".into()
+                                    } else if model_focused {
+                                        format!("{}|", self.agent_config_model_draft)
+                                    } else {
+                                        self.agent_config_model_draft.clone()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                        this.active_input_field = ActiveInputField::AgentConfigModel;
+                                        window.focus(&this.focus_handle);
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(!local_choices.is_empty(), |col| {
+                                let pid_sw = pid.clone();
+                                col.child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap_1()
+                                        .children(local_choices.into_iter().enumerate().map(|(mi, mid)| {
+                                            let p_click = pid_sw.clone();
+                                            let m_click = mid.clone();
+                                            let active = self.agent_config_model_draft == mid;
+                                            div()
+                                                .id(("cfg-model-chip", mi))
+                                                .cursor_pointer()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(if active { rgb(crate::theme::ACCENT_SOFT_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                                .text_size(px(11.0))
+                                                .text_color(if active { rgb(crate::theme::ACCENT_INK()) } else { rgb(crate::theme::INK_SECONDARY()) })
+                                                .child(mid)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.switch_agent_local_model(&p_click, &m_click, cx);
+                                                }))
+                                        })),
+                                )
+                            }),
+                    )
+                    // Assigned Task
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("Assigned Room Task (Optional)"))
+                            .child(
+                                div()
+                                    .id("input-agent-cfg-task")
+                                    .cursor_text()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CANVAS()))
+                                    .border_1()
+                                    .border_color(if task_focused { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_HAIRLINE()) })
+                                    .text_xs()
+                                    .text_color(if self.agent_config_task.is_empty() { rgb(crate::theme::INK_SUBTLE()) } else { rgb(crate::theme::INK_PRIMARY()) })
+                                    .child(if self.agent_config_task.is_empty() {
+                                        "e.g. Audit authentication diffs and surface edge cases".into()
+                                    } else if task_focused {
+                                        format!("{}|", self.agent_config_task)
+                                    } else {
+                                        self.agent_config_task.clone()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                        this.active_input_field = ActiveInputField::AgentConfigTask;
+                                        window.focus(&this.focus_handle);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    // Custom Instructions
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(crate::theme::INK_BODY())).child("Agent Instructions"))
+                            .child(
+                                div()
+                                    .id("input-agent-cfg-inst")
+                                    .cursor_text()
+                                    .min_h(px(72.0))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_CANVAS()))
+                                    .border_1()
+                                    .border_color(if inst_focused { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_HAIRLINE()) })
+                                    .text_xs()
+                                    .text_color(if self.agent_config_instructions.is_empty() { rgb(crate::theme::INK_SUBTLE()) } else { rgb(crate::theme::INK_PRIMARY()) })
+                                    .child(if self.agent_config_instructions.is_empty() {
+                                        "Specific persona, tone, constraints, or output format for this agent in this room...".into()
+                                    } else if inst_focused {
+                                        format!("{}|", self.agent_config_instructions)
+                                    } else {
+                                        self.agent_config_instructions.clone()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                        this.active_input_field = ActiveInputField::AgentConfigInstructions;
+                                        window.focus(&this.focus_handle);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .pt_1()
+                            .child(
+                                div()
+                                    .id("btn-cancel-agent-cfg")
+                                    .cursor_pointer()
+                                    .px_4()
+                                    .py_1p5()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_SUBTLE()))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_BODY()))
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-save-agent-cfg")
+                                    .cursor_pointer()
+                                    .px_4()
+                                    .py_1p5()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::ACCENT_PRIMARY()))
+                                    .hover(|s| s.bg(rgb(crate::theme::ACCENT_PRIMARY_HOVER())))
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
+                                    .child("Save Config")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.save_agent_config(cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_room_permissions_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let humans: Vec<UiParticipant> = self
+            .participants
+            .iter()
+            .filter(|p| p.principal_type == "HUMAN")
+            .cloned()
+            .collect();
+
+        div()
+            .id("room-perms-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.active_modal = ActiveModal::None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("room-perms-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 560.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 620.0)))
+                    .overflow_y_scroll()
+                    .p_6()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().text_base().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child(format!("Roles & Permissions — #{}", self.active_room)))
+                                    .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child("Manage human roles and workspace capabilities")),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-close-room-perms")
+                                    .cursor_pointer()
+                                    .size(px(26.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(|s| s.bg(rgb(crate::theme::BG_SUBTLE())))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_MUTED()))
+                                    .child("✕")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .children(humans.into_iter().enumerate().map(|(idx, p)| {
+                        let is_self = crate::persistence::is_self_participant(&p) || idx == 0;
+                        let role = self.member_role_for(&p.id, is_self);
+                        let perms = self.member_permissions_for(&p.id, is_self);
+                        let pid = p.id.clone();
+                        div()
+                            .id(("perm-member-row", idx))
+                            .p_3()
+                            .rounded_xl()
+                            .bg(rgb(crate::theme::BG_CANVAS()))
+                            .border_1()
+                            .border_color(rgb(crate::theme::BORDER_HAIRLINE()))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(div().text_xs().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child(p.display_name.clone()))
+                                            .child(div().text_xs().text_color(rgb(crate::theme::INK_MUTED())).child(p.handle.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .children(MemberRole::ALL.into_iter().enumerate().map(|(ri, r)| {
+                                                let active = role == r;
+                                                let pid_r = pid.clone();
+                                                div()
+                                                    .id((SharedString::from(format!("perm-role-{idx}-{ri}")), ri))
+                                                    .cursor_pointer()
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(if active { rgb(crate::theme::ACCENT_SOFT_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                                    .text_size(px(10.5))
+                                                    .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                                    .text_color(if active { rgb(crate::theme::ACCENT_INK()) } else { rgb(crate::theme::INK_SECONDARY()) })
+                                                    .child(r.label())
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.set_member_role(&pid_r, r, cx);
+                                                    }))
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .children([
+                                        ("invite", "Can Invite", perms.can_invite),
+                                        ("context", "Can Upload Context", perms.can_upload_context),
+                                        ("agents", "Can Configure Agents", perms.can_configure_agents),
+                                    ].into_iter().enumerate().map(|(pi, (pkey, lbl, on))| {
+                                        let pid_p = pid.clone();
+                                        div()
+                                            .id((SharedString::from(format!("perm-flag-{idx}-{pi}")), pi))
+                                            .cursor_pointer()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_md()
+                                            .bg(if on { rgb(crate::theme::STATUS_READY_BG()) } else { rgb(crate::theme::BG_SUBTLE()) })
+                                            .text_size(px(11.0))
+                                            .text_color(if on { rgb(crate::theme::STATUS_READY_INK()) } else { rgb(crate::theme::INK_MUTED()) })
+                                            .child(format!("{} {}", if on { "✓" } else { "○" }, lbl))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.toggle_member_permission(&pid_p, pkey, cx);
+                                            }))
+                                    })),
+                            )
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn render_rename_shared_file_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let focused = self.active_input_field == ActiveInputField::RenameSharedFileInput;
+        div()
+            .id("rename-file-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.active_modal = ActiveModal::None;
+                this.active_input_field = ActiveInputField::ChatMessage;
+                let fh = this.composer_editor.read(cx).focus_handle.clone();
+                window.focus(&fh);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("rename-file-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 420.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 300.0)))
+                    .p_5()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::BORDER_SUBTLE()))
+                    .shadow_xl()
+                    .gap_3()
+                    .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::INK_PRIMARY())).child("Rename Shared Context File"))
+                    .child(
+                        div()
+                            .id("input-rename-shared-file")
+                            .cursor_text()
+                            .px_3()
+                            .py_2()
+                            .rounded_xl()
+                            .bg(rgb(crate::theme::BG_CANVAS()))
+                            .border_1()
+                            .border_color(if focused { rgb(crate::theme::ACCENT_PRIMARY()) } else { rgb(crate::theme::BORDER_HAIRLINE()) })
+                            .text_xs()
+                            .text_color(rgb(crate::theme::INK_PRIMARY()))
+                            .child(if focused { format!("{}|", self.rename_file_draft) } else { self.rename_file_draft.clone() })
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                this.active_input_field = ActiveInputField::RenameSharedFileInput;
+                                window.focus(&this.focus_handle);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("btn-cancel-rename-file")
+                                    .cursor_pointer()
+                                    .px_3()
+                                    .py_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(crate::theme::BG_SUBTLE()))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_BODY()))
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_modal = ActiveModal::None;
+                                        this.active_input_field = ActiveInputField::ChatMessage;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-confirm-rename-file")
+                                    .cursor_pointer()
+                                    .px_3()
+                                    .py_1p5()
+                                    .rounded_lg()
+                                    .bg(rgb(crate::theme::ACCENT_PRIMARY()))
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(rgb(crate::theme::ACCENT_ON_PRIMARY()))
+                                    .child("Save Name")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_rename_shared_file(cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_confirm_action_modal(&mut self, vp_w: f32, vp_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        let Some(action) = self.pending_destructive_action.clone() else {
+            return div().id("confirm-act-empty").into_any_element();
+        };
+        let (title, body, btn_label) = match &action {
+            PendingDestructiveAction::RemoveMember { participant } => (
+                format!("Remove {}?", participant.display_name),
+                format!("Remove {} from #{}? Their shared chat history remains visible.", participant.display_name, self.active_room),
+                "Remove Member".to_string(),
+            ),
+            PendingDestructiveAction::RemoveAgent { participant } => (
+                format!("Remove {}?", participant.display_name),
+                format!("Remove AI agent {} from #{}? You can re-add it anytime.", participant.display_name, self.active_room),
+                "Remove Agent".to_string(),
+            ),
+            PendingDestructiveAction::RemoveSharedFiles { summary, .. } => (
+                "Remove Shared Context?".to_string(),
+                summary.clone(),
+                "Remove File(s)".to_string(),
+            ),
+        };
+
+        div()
+            .id("confirm-action-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(crate::theme::BG_BACKDROP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.pending_destructive_action = None;
+                this.active_modal = ActiveModal::None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("confirm-action-card")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .w(px(crate::theme::modal_width(vp_w, 420.0)))
+                    .max_h(px(crate::theme::modal_max_height(vp_h, 300.0)))
+                    .p_5()
+                    .rounded_2xl()
+                    .bg(rgb(crate::theme::BG_ELEVATED()))
+                    .border_1()
+                    .border_color(rgb(crate::theme::STATUS_DANGER_BORDER()))
+                    .shadow_xl()
+                    .gap_3p5()
+                    .child(div().text_base().font_weight(gpui::FontWeight::BOLD).text_color(rgb(crate::theme::STATUS_DANGER_INK())).child(title))
+                    .child(div().text_xs().line_height(rems(1.45)).text_color(rgb(crate::theme::INK_SECONDARY())).child(body))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("btn-cancel-confirm-action")
+                                    .cursor_pointer()
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .rounded_xl()
+                                    .bg(rgb(crate::theme::BG_SUBTLE()))
+                                    .text_xs()
+                                    .text_color(rgb(crate::theme::INK_BODY()))
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.pending_destructive_action = None;
+                                        this.active_modal = ActiveModal::None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-exec-confirm-action")
+                                    .cursor_pointer()
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .rounded_xl()
+                                    .bg(rgb(0xdc2626))
+                                    .hover(|s| s.opacity(0.92))
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(rgb(0xffffff))
+                                    .child(btn_label)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_destructive_action(cx);
+                                    })),
+                            ),
+                    ),
             )
             .into_any_element()
     }
