@@ -52,6 +52,42 @@ pub struct GlobalChatApp {
     // Interactive UI State
     pub current_workspace: String,
     pub workspace_mode: WorkspaceMode,
+    // Built-in DeepSeek Harness engine
+    pub harness_agents: Vec<HarnessAgent>,
+    pub harness_providers: Vec<HarnessProvider>,
+    pub harness_runs: Vec<HarnessRun>,
+    pub harness_selected_agent: Option<String>,
+    pub harness_default_workspace: String,
+    pub harness_workspaces: Vec<String>,
+    pub harness_workspace: Option<String>,
+    pub harness_model: Option<(String, String)>,
+    pub harness_tools_open: bool,
+    pub harness_more_tools: bool,
+    pub harness_browser_editor: Option<Entity<crate::components::composer_editor::ComposerEditor>>,
+    pub harness_menu_bounds: [Bounds<Pixels>; 7],
+    pub harness_selected_session: Option<String>,
+    pub harness_page: crate::components::harness::HarnessPage,
+    pub harness_activity: bool,
+    pub harness_selected_run: Option<String>,
+    pub harness_details: bool,
+    pub harness_history_open: bool,
+    pub harness_menu: Option<crate::components::harness::HarnessMenu>,
+    pub harness_rail_collapsed: bool,
+    pub harness_search_open: bool,
+    pub harness_search: Entity<crate::components::composer_editor::ComposerEditor>,
+    pub harness_activity_search: Entity<crate::components::composer_editor::ComposerEditor>,
+    pub harness_picker_search: Entity<crate::components::composer_editor::ComposerEditor>,
+    pub _harness_search_subscriptions: [Subscription; 3],
+    pub harness_activity_by_turn: bool,
+    pub harness_transcript_scroll: ScrollHandle,
+    pub harness_prompt: String,
+    pub harness_notice: String,
+    pub harness_editor: Entity<crate::components::composer_editor::ComposerEditor>,
+    pub _harness_sub: Subscription,
+    pub harness_setup: Option<crate::components::harness::HarnessSetup>,
+    pub harness_loading: bool,
+    pub harness_loaded: bool,
+    pub harness_busy: bool,
     pub search_query: String,
     pub search_active: bool,
     pub audience_mode: String,
@@ -356,6 +392,69 @@ pub struct GlobalChatApp {
     pub docs_modal_filter: String,
     pub history_modal_search: String,
     pub reduced_motion: bool,
+}
+
+const GROK_USAGE_LIMIT_WITHOUT_REPLY: &str =
+    "Grok showed a usage-limit notice. Common did not receive a finished reply for this message.";
+
+#[derive(Default)]
+struct GrokUsageLimit {
+    baseline: Vec<serde_json::Value>,
+    quiet_polls: u8,
+    visible: bool,
+}
+
+impl GrokUsageLimit {
+    const CONFIRM_POLLS: u8 = 10;
+
+    fn notices(snapshot: &serde_json::Value) -> &[serde_json::Value] {
+        snapshot["usage_limit_notices"]
+            .as_array()
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn observe(&mut self, snapshot: &serde_json::Value, turn_has_activity: bool) -> bool {
+        let notices = Self::notices(snapshot);
+        self.visible = !notices.is_empty();
+        let fresh = notices.len() > self.baseline.len()
+            || notices.iter().any(|notice| !self.baseline.contains(notice));
+        self.quiet_polls = if fresh && !turn_has_activity {
+            self.quiet_polls.saturating_add(1)
+        } else {
+            0
+        };
+        // Leave time for a response to appear alongside a newly rendered notice.
+        self.quiet_polls >= Self::CONFIRM_POLLS
+    }
+}
+
+#[cfg(test)]
+mod grok_usage_limit_tests {
+    use super::GrokUsageLimit;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_fresh_quiet_notice_can_end_a_turn_early() {
+        let old_notice = json!({"usage_limit_notices": ["Previous limit notice"]});
+        let new_notice = json!({"usage_limit_notices": ["Free tier limit reached"]});
+        let mut usage_limit = GrokUsageLimit {
+            baseline: GrokUsageLimit::notices(&old_notice).to_vec(),
+            ..GrokUsageLimit::default()
+        };
+
+        for _ in 0..GrokUsageLimit::CONFIRM_POLLS {
+            assert!(!usage_limit.observe(&old_notice, false));
+            assert!(!usage_limit.observe(&new_notice, false));
+            assert!(!usage_limit.observe(&new_notice, true));
+        }
+
+        for _ in 1..GrokUsageLimit::CONFIRM_POLLS {
+            assert!(!usage_limit.observe(&new_notice, false));
+        }
+        assert!(usage_limit.observe(&new_notice, false));
+        assert!(!usage_limit.observe(&json!({"usage_limit_notices": []}), false));
+        assert!(!usage_limit.visible);
+    }
 }
 
 pub fn parse_response_blocks(data: &serde_json::Value) -> Vec<ResponseBlock> {
@@ -1332,6 +1431,7 @@ impl GlobalChatApp {
                                     let tid_for_conv = if web_rec.cdp_target_id.is_empty() { pref_tid.clone() } else { Some(web_rec.cdp_target_id.clone()) };
                                     let url_for_conv = if web_rec.provider_thread_url.is_empty() { url_hint.clone() } else { Some(web_rec.provider_thread_url.clone()) };
 
+                                    let mut grok_usage_limit = GrokUsageLimit::default();
                                     let (baseline_count, baseline_text) = match wm
                                         .execute_conversation_action(
                                             &active_session_id,
@@ -1343,6 +1443,9 @@ impl GlobalChatApp {
                                         .await
                                     {
                                         Ok(res) if res.success => {
+                                            if let Some(data) = &res.data {
+                                                grok_usage_limit.baseline = GrokUsageLimit::notices(data).to_vec();
+                                            }
                                             let cnt = res.data.as_ref().and_then(|d| d.get("count")).and_then(|v| v.as_u64()).unwrap_or(0);
                                             let txt = res.data.as_ref().and_then(|d| d.get("text")).and_then(|v| v.as_str()).unwrap_or("").to_string();
                                             (cnt, txt)
@@ -1501,18 +1604,17 @@ impl GlobalChatApp {
                                                 r
                                             }
                                             Ok(Ok(r)) => {
-                                                let limit_reached = r.data.as_ref()
-                                                    .and_then(|data| data["error_code"].as_str())
-                                                    == Some("provider_usage_limit");
+                                                grok_usage_limit.quiet_polls = 0;
                                                 consecutive_read_errs = consecutive_read_errs.saturating_add(1);
                                                 idle_done_polls = 0;
                                                 last_read_err = r.error.or_else(|| Some("Provider DOM read failed".into()));
-                                                if limit_reached || consecutive_read_errs >= 15 {
+                                                if consecutive_read_errs >= 15 {
                                                     break;
                                                 }
                                                 continue;
                                             }
                                             Ok(Err(e)) => {
+                                                grok_usage_limit.quiet_polls = 0;
                                                 consecutive_read_errs = consecutive_read_errs.saturating_add(1);
                                                 idle_done_polls = 0;
                                                 last_read_err = Some(e);
@@ -1524,6 +1626,7 @@ impl GlobalChatApp {
                                             Err(_) => break,
                                         };
                                         let Some(data) = res.data else {
+                                            grok_usage_limit.quiet_polls = 0;
                                             idle_done_polls = 0;
                                             continue;
                                         };
@@ -1556,6 +1659,12 @@ impl GlobalChatApp {
                                             && (!text.is_empty() || !blocks.is_empty())
                                             && text != final_prompt.trim()
                                             && (count > baseline_count || text != baseline_text || baseline_count == 0);
+
+                                        if grok_usage_limit.observe(&data, is_gen || is_new_output || diag.response_detected) {
+                                            diag.provider_ack = "usage_limit_notice".into();
+                                            last_read_err = Some(GROK_USAGE_LIMIT_WITHOUT_REPLY.into());
+                                            break;
+                                        }
 
                                         if is_new_output {
                                             diag.response_detected = true;
@@ -1635,7 +1744,11 @@ impl GlobalChatApp {
                                         message_id,
                                         provider,
                                         error: last_read_err.unwrap_or_else(|| {
-                                            "Common timed out waiting for a finished reply. Inspect the browser chat before retrying.".into()
+                                            if grok_usage_limit.visible && !diag.response_detected {
+                                                GROK_USAGE_LIMIT_WITHOUT_REPLY.into()
+                                            } else {
+                                                "Common timed out waiting for a finished reply. Inspect the browser chat before retrying.".into()
+                                            }
                                         }),
                                         is_auth_error: false,
                                         attachment_deliveries: if deliveries.is_empty() { None } else { Some(deliveries) },
@@ -2396,6 +2509,96 @@ impl GlobalChatApp {
                                                 Some(BackendCommand::StreamEvent(ev)) => {
                                                     let _ = sub_tx.send(ev).await;
                                                 }
+                                                Some(BackendCommand::RefreshHarness) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        let event = async {
+                                                            let profiles = cl.list_harness_agents(ListHarnessAgentsRequest {}).await?.into_inner();
+                                                            let providers = cl.list_harness_providers(ListHarnessProvidersRequest {}).await?.into_inner().providers;
+                                                            let runs = cl.list_harness_runs(ListHarnessRunsRequest {
+                                                                agent_id: String::new(),
+                                                                room_id: String::new(),
+                                                            }).await?.into_inner().runs.into_iter().filter(|run| run.room_id.is_empty()).collect();
+                                                            Ok::<_, tonic::Status>(BackendEvent::HarnessLoaded {
+                                                                agents: profiles.agents, providers, runs,
+                                                                default_workspace: profiles.default_workspace_path,
+                                                            })
+                                                        }.await.unwrap_or_else(|error| BackendEvent::HarnessLoadFailed(error.message().to_string()));
+                                                        let _ = events.send(event);
+                                                    });
+                                                }
+                                                Some(BackendCommand::SaveHarnessProvider(request)) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        let event = match cl.upsert_harness_provider(request).await {
+                                                            Ok(reply) => reply.into_inner().provider.map(BackendEvent::HarnessProviderSaved)
+                                                                .unwrap_or_else(|| BackendEvent::HarnessActionFailed("Provider was not returned by the server.".into())),
+                                                            Err(error) => BackendEvent::HarnessActionFailed(error.message().to_string()),
+                                                        };
+                                                        let _ = events.send(event);
+                                                    });
+                                                }
+                                                Some(BackendCommand::SaveHarnessAgent(request)) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        let event = match cl.upsert_harness_agent(request).await {
+                                                            Ok(reply) => reply.into_inner().agent.map(BackendEvent::HarnessAgentSaved)
+                                                                .unwrap_or_else(|| BackendEvent::HarnessActionFailed("Agent was not returned by the server.".into())),
+                                                            Err(error) => BackendEvent::HarnessActionFailed(error.message().to_string()),
+                                                        };
+                                                        let _ = events.send(event);
+                                                    });
+                                                }
+                                                Some(BackendCommand::StartHarnessRun(request)) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        let event = match cl.start_harness_run(request).await {
+                                                            Ok(reply) => {
+                                                                let reply = reply.into_inner();
+                                                                match reply.run {
+                                                                    Some(run) => BackendEvent::HarnessRunAccepted { run, agent: reply.agent },
+                                                                    None => BackendEvent::HarnessActionFailed("Run was not returned by the server.".into()),
+                                                                }
+                                                            }
+                                                            Err(error) => BackendEvent::HarnessActionFailed(error.message().to_string()),
+                                                        };
+                                                        let _ = events.send(event);
+                                                    });
+                                                }
+                                                Some(BackendCommand::WatchHarnessRun { run_id }) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        for _ in 0..900 {
+                                                            let request = GetHarnessRunRequest { run_id: run_id.clone() };
+                                                            let Ok(response) = cl.get_harness_run(request).await else { break };
+                                                            let Some(run) = response.into_inner().run else { break };
+                                                            let state = run.state.clone();
+                                                            let _ = events.send(BackendEvent::HarnessRunUpdated(run));
+                                                            if matches!(state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED" | "RECOVERY_REQUIRED") {
+                                                                break;
+                                                            }
+                                                            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                                                        }
+                                                    });
+                                                }
+                                                Some(BackendCommand::StopHarnessRun { run_id }) => {
+                                                    let mut cl = client.clone();
+                                                    let events = ui_tx.clone();
+                                                    tokio::spawn(async move {
+                                                        let request = StopHarnessRunRequest { run_id };
+                                                        let event = match cl.stop_harness_run(request).await {
+                                                            Ok(reply) => reply.into_inner().run.map(BackendEvent::HarnessRunUpdated)
+                                                                .unwrap_or_else(|| BackendEvent::HarnessActionFailed("Run was not returned by the server.".into())),
+                                                            Err(error) => BackendEvent::HarnessActionFailed(error.message().to_string()),
+                                                        };
+                                                        let _ = events.send(event);
+                                                    });
+                                                }
                                                 Some(BackendCommand::RegisterParticipant(req)) => {
                                                     let mut cl = client.clone();
                                                     tokio::spawn(async move {
@@ -2752,6 +2955,23 @@ impl GlobalChatApp {
                 this.command_query = text.clone(); this.command_index = 0; cx.notify();
             }
         });
+        let harness_editor = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Describe what you want to work on…", cx));
+        let harness_sub = cx.subscribe(&harness_editor, |this, _, event, cx| {
+            if let crate::components::composer_editor::ComposerEditorEvent::Changed(text) = event {
+                this.harness_prompt = text.clone();
+                cx.notify();
+            }
+        });
+        let harness_search = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Find a session…", cx));
+        let harness_activity_search = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Search activity…", cx));
+        let harness_picker_search = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Search options…", cx));
+        let harness_search_subscriptions = [&harness_search, &harness_activity_search, &harness_picker_search].map(|editor| {
+            cx.subscribe(editor, |_, _, event, cx| {
+                if matches!(event, crate::components::composer_editor::ComposerEditorEvent::Changed(_)) {
+                    cx.notify();
+                }
+            })
+        });
         let search_editor = cx.new(|cx| crate::components::composer_editor::ComposerEditor::new("Search text, person, date, or filename…", cx));
         let search_sub = cx.subscribe(&search_editor, |this, _, event, cx| {
             if let crate::components::composer_editor::ComposerEditorEvent::Changed(text) = event {
@@ -2788,6 +3008,41 @@ impl GlobalChatApp {
 
             current_workspace: "Suwon si".into(),
             workspace_mode: ui_prefs.workspace_mode,
+            harness_agents: Vec::new(),
+            harness_providers: Vec::new(),
+            harness_runs: Vec::new(),
+            harness_selected_agent: None,
+            harness_default_workspace: String::new(),
+            harness_workspaces: ui_prefs.harness_workspaces,
+            harness_workspace: ui_prefs.harness_workspace,
+            harness_model: ui_prefs.harness_model,
+            harness_tools_open: false,
+            harness_more_tools: false,
+            harness_browser_editor: None,
+            harness_menu_bounds: [Bounds::default(); 7],
+            harness_selected_session: None,
+            harness_page: crate::components::harness::HarnessPage::Sessions,
+            harness_activity: false,
+            harness_selected_run: None,
+            harness_details: false,
+            harness_history_open: false,
+            harness_menu: None,
+            harness_rail_collapsed: false,
+            harness_search_open: false,
+            harness_search,
+            harness_activity_search,
+            harness_picker_search,
+            _harness_search_subscriptions: harness_search_subscriptions,
+            harness_activity_by_turn: false,
+            harness_transcript_scroll: ScrollHandle::new(),
+            harness_prompt: String::new(),
+            harness_notice: String::new(),
+            harness_editor: harness_editor.clone(),
+            _harness_sub: harness_sub,
+            harness_setup: None,
+            harness_loading: false,
+            harness_loaded: false,
+            harness_busy: false,
             search_query: "".into(),
             search_active: false,
             audience_mode: "Room message".into(),
@@ -3175,6 +3430,9 @@ impl GlobalChatApp {
             left_sidebar_rail: self.left_sidebar_rail,
             right_sidebar_open: self.right_sidebar_open,
             workspace_mode: self.workspace_mode,
+            harness_workspaces: self.harness_workspaces.clone(),
+            harness_workspace: self.harness_workspace.clone(),
+            harness_model: self.harness_model.clone(),
         };
         crate::persistence::queue_ui_preferences(prefs);
     }
@@ -3207,9 +3465,9 @@ impl Render for GlobalChatApp {
         );
         self.left_dockable = can_dock_left;
         self.right_dockable = can_dock_right;
-        self.visible_left = self.left_sidebar_open && can_dock_left;
+        self.visible_left = !is_harness && self.left_sidebar_open && can_dock_left;
         self.visible_right = !is_harness && self.right_sidebar_open && can_dock_right;
-        if can_dock_left {
+        if can_dock_left || is_harness {
             self.left_overlay_open = false;
         }
         if can_dock_right || is_harness {
@@ -3250,7 +3508,7 @@ impl Render for GlobalChatApp {
             window.request_animation_frame();
         }
 
-        let cur_left_w = self.left_width_anim.value;
+        let cur_left_w = if is_harness { 0.0 } else { self.left_width_anim.value };
         let use_rail_left = self.left_sidebar_rail && cur_left_w <= crate::theme::LEFT_SIDEBAR_RAIL_WIDTH + 4.0;
         let left_inner_w = if use_rail_left {
             crate::theme::LEFT_SIDEBAR_RAIL_WIDTH
@@ -3265,7 +3523,7 @@ impl Render for GlobalChatApp {
         let right_opacity = 0.25 + 0.75 * (cur_right_w / right_inner_w.max(1.0)).clamp(0.0, 1.0);
         let right_settled_open = self.visible_right && cur_right_w >= right_inner_w - 0.5;
 
-        let ov_left_w = self.left_overlay_anim.value;
+        let ov_left_w = if is_harness { 0.0 } else { self.left_overlay_anim.value };
         let ov_right_w = if is_harness { 0.0 } else { self.right_overlay_anim.value };
         let ov_left_inner = (vp_w - 40.0).clamp(220.0, self.left_width.max(256.0));
         let ov_right_inner = (vp_w - 40.0).clamp(240.0, self.right_width.max(300.0));
@@ -3274,7 +3532,8 @@ impl Render for GlobalChatApp {
             .max(ov_right_w / ov_right_inner.max(1.0))
             .clamp(0.0, 1.0);
 
-        let modal_open = self.active_modal != ActiveModal::None || self.post_login_choice_provider.is_some();
+        let modal_open = !is_harness
+            && (self.active_modal != ActiveModal::None || self.post_login_choice_provider.is_some());
 
         div()
             .id("tandem-root")
@@ -3293,7 +3552,7 @@ impl Render for GlobalChatApp {
                 this.dismissed_overlays_on_down = None;
                 if this.resizing_panel.take().is_some() { this.persist_ui_prefs(); }
             }))
-            .key_context("tandem-chat")
+            .key_context(if is_harness { "tandem-harness" } else { "tandem-chat" })
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_capture_key_down(event, window, cx);
             }))
@@ -3350,7 +3609,7 @@ impl Render for GlobalChatApp {
                             .h_full()
                             .overflow_hidden()
                             .bg(rgb(crate::theme::BG_CANVAS()))
-                            .when(is_harness, |center| center.child(self.render_harness_workspace(cx)))
+                            .when(is_harness, |center| center.child(self.render_harness_workspace(vp_w, cx)))
                             .when(!is_harness, |center| {
                                 center
                                     .child(self.render_inline_search_bar(cx))
@@ -3494,6 +3753,6 @@ impl Render for GlobalChatApp {
                 )
             })
             .child(self.render_floating_overlays(window, cx))
-            .when(self.command_open, |root| root.child(self.render_command_palette(window, cx)))
+            .when(!is_harness && self.command_open, |root| root.child(self.render_command_palette(window, cx)))
     }
 }

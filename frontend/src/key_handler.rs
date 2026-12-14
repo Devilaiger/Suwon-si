@@ -7,6 +7,28 @@ impl GlobalChatApp {
     /// Window-level key capture before focused children (e.g., `ComposerEditor`) so
     /// Escape/overlay dismissal and active modal typing always take precedence.
     pub fn handle_capture_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace_mode == WorkspaceMode::Harness {
+            let key = event.keystroke.key.as_str();
+            let mods = &event.keystroke.modifiers;
+            if key == "b" && mods.control && mods.alt && !mods.shift {
+                self.harness_tools_open = !self.harness_tools_open;
+                self.harness_menu = None;
+                cx.stop_propagation();
+                cx.notify();
+            } else if key == "escape" && (self.workspace_menu_open || self.palette_menu_open || self.harness_menu.is_some()) {
+                self.harness_menu = None;
+                self.dismiss_all_floating_overlays();
+                cx.stop_propagation();
+                cx.notify();
+            } else if key == "enter"
+                && (mods.control || mods.platform)
+                && self.harness_editor.read(cx).focus_handle.is_focused(window)
+            {
+                self.start_harness_task(self.harness_selected_session.is_some(), cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let key = &event.keystroke.key;
         let mods = &event.keystroke.modifiers;
         if (mods.control || mods.platform) && key.eq_ignore_ascii_case("f") && self.active_modal == ActiveModal::None {
@@ -154,6 +176,9 @@ impl GlobalChatApp {
     }
 
     pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.workspace_mode == WorkspaceMode::Harness {
+            return;
+        }
         let key = &event.keystroke.key;
         let mods = &event.keystroke.modifiers;
 

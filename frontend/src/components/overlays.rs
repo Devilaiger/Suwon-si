@@ -8,23 +8,23 @@ impl GlobalChatApp {
     /// Renders all dropdowns, context menus, mention autocompletes, reaction palettes,
     /// anchored workspace/participant/AI popovers, and toast banners in a single deferred overlay layer.
     pub fn render_floating_overlays(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_room_menu = self.room_context_menu.is_some();
-        let has_msg_menu = self.active_msg_menu.is_some();
-        let has_react_picker = self.reaction_picker_msg_id.is_some();
-        let has_composer_menu = self.tag_menu_open
+        let chat = self.workspace_mode == WorkspaceMode::ChatRoom;
+        let has_room_menu = chat && self.room_context_menu.is_some();
+        let has_msg_menu = chat && self.active_msg_menu.is_some();
+        let has_react_picker = chat && self.reaction_picker_msg_id.is_some();
+        let has_composer_menu = chat && (self.tag_menu_open
             || self.audience_menu_open
             || self.emoji_picker_open
-            || self.composer_add_menu_open;
-        let has_chrome_popover = self.workspace_menu_open
-            || self.header_participants_open
-            || self.palette_menu_open
-            || self.ai_card_menu_participant_id.is_some()
-            || self.room_quick_menu_open
-            || self.person_menu_participant_id.is_some()
-            || self.sc_sort_menu_open
-            || self.sc_upload_menu_open
-            || self.shared_file_menu_id.is_some();
-        let has_banner = self.room_created_banner.is_some() || self.toast_message.is_some();
+            || self.composer_add_menu_open);
+        let has_chrome_popover = self.workspace_menu_open || self.palette_menu_open
+            || (chat && (self.header_participants_open
+                || self.ai_card_menu_participant_id.is_some()
+                || self.room_quick_menu_open
+                || self.person_menu_participant_id.is_some()
+                || self.sc_sort_menu_open
+                || self.sc_upload_menu_open
+                || self.shared_file_menu_id.is_some()));
+        let has_banner = (chat && self.room_created_banner.is_some()) || self.toast_message.is_some();
 
         if !has_room_menu && !has_msg_menu && !has_react_picker && !has_composer_menu && !has_chrome_popover && !has_banner {
             return div().id("floating-overlays-empty").into_any_element();
@@ -75,7 +75,7 @@ impl GlobalChatApp {
         }
 
         // 1. Room Right-Click Context Menu (Authorized & Applicable Actions)
-        if let Some(room_title) = self.room_context_menu.clone() {
+        if let Some(room_title) = self.room_context_menu.clone().filter(|_| chat) {
             let meta = self.room_metadata.get(&room_title).cloned().unwrap_or_default();
             let is_owner = self.is_room_owner(&room_title);
             let is_default_room = self.room_ids.get(&room_title).map(String::as_str) == Some("room-global-control");
@@ -263,7 +263,7 @@ impl GlobalChatApp {
         }
 
         // 2. Message 3-Dot Action Menu
-        if let Some(m_idx) = self.active_msg_menu {
+        if let Some(m_idx) = self.active_msg_menu.filter(|_| chat) {
             if let Some(msg) = self.messages.get(m_idx).cloned() {
                 let s_rep = msg.sender.clone();
                 let t_rep = msg.text.clone();
@@ -360,7 +360,7 @@ impl GlobalChatApp {
         }
 
         // 3. Message Floating Reaction Palette
-        if let Some(mid_picker) = self.reaction_picker_msg_id.clone() {
+        if let Some(mid_picker) = self.reaction_picker_msg_id.clone().filter(|_| chat) {
             let placement = compute_point_menu_placement(self.overlay_anchor, 320.0, 96.0, vp, true, 8.0);
             overlay_root = overlay_root.child(
                 anchored()
@@ -406,7 +406,7 @@ impl GlobalChatApp {
         }
 
         // 4. Composer @Mention Autocomplete (Caret / Trigger-Anchored & Viewport-Aware)
-        if self.tag_menu_open {
+        if chat && self.tag_menu_open {
             let (at_query, at_trig_bounds, caret_bounds, editor_bounds) = {
                 let ed = self.composer_editor.read(cx);
                 (
@@ -644,7 +644,7 @@ impl GlobalChatApp {
         }
 
         // 5. Audience Selector Dropdown ("Everyone in room" & Room AI Teammates)
-        if self.audience_menu_open {
+        if chat && self.audience_menu_open {
             let room_ais: Vec<UiParticipant> = self
                 .participants
                 .iter()
@@ -806,7 +806,7 @@ impl GlobalChatApp {
         }
 
         // 6. Emoji Picker
-        if self.emoji_picker_open {
+        if chat && self.emoji_picker_open {
             let trigger_bounds = if valid_bounds(self.add_btn_bounds) {
                 self.add_btn_bounds
             } else if valid_bounds(self.composer_box_bounds) {
@@ -861,7 +861,7 @@ impl GlobalChatApp {
         }
 
         // 6b. Composer + Actions Menu (Attach, Mention, Emoji, Schedule)
-        if self.composer_add_menu_open {
+        if chat && self.composer_add_menu_open {
             let trigger_bounds = if valid_bounds(self.add_btn_bounds) {
                 self.add_btn_bounds
             } else if valid_bounds(self.composer_box_bounds) {
@@ -1060,7 +1060,7 @@ impl GlobalChatApp {
         }
 
         // 8. Header Participant Quick Summary Popover
-        if self.header_participants_open {
+        if chat && self.header_participants_open {
             let p_bounds = if valid_bounds(self.header_participants_bounds) {
                 self.header_participants_bounds
             } else {
@@ -1189,7 +1189,7 @@ impl GlobalChatApp {
                     size: size(px(28.0), px(28.0)),
                 }
             };
-            let placement = compute_popup_placement(p_bounds, 288.0, 420.0, vp, false, 8.0);
+            let placement = compute_popup_placement(p_bounds, 288.0, if chat { 420.0 } else { 367.0 }, vp, false, 8.0);
             overlay_root = overlay_root.child(
                 anchored()
                     .position(placement.position)
@@ -1360,7 +1360,7 @@ impl GlobalChatApp {
                                     ),
                             )
                             .child(div().h(px(1.0)).w_full().bg(rgb(BORDER_HAIRLINE())))
-                            .child(
+                            .when(chat, |menu| menu.child(
                                 div()
                                     .flex()
                                     .flex_col()
@@ -1395,7 +1395,7 @@ impl GlobalChatApp {
                                                     }))
                                             })),
                                     ),
-                            ),
+                            )),
                         "anim-palette-menu",
                         reduced,
                     )),
@@ -1403,7 +1403,7 @@ impl GlobalChatApp {
         }
 
         // 9. AI Teammate Card Context Menu
-        if let Some(pid_target) = self.ai_card_menu_participant_id.clone() {
+        if let Some(pid_target) = self.ai_card_menu_participant_id.clone().filter(|_| chat) {
             if let Some(p) = self.participants.iter().find(|x| x.id == pid_target).cloned() {
                 let placement = compute_point_menu_placement(self.overlay_anchor, 212.0, 220.0, vp, false, 8.0);
                 let cur_rid = self
@@ -1592,7 +1592,7 @@ impl GlobalChatApp {
         }
 
         // 9b. Room Quick Actions Popover
-        if self.room_quick_menu_open {
+        if chat && self.room_quick_menu_open {
             let placement = compute_point_menu_placement(self.overlay_anchor, 224.0, 260.0, vp, false, 8.0);
             let cur_room = self.active_room.clone();
             overlay_root = overlay_root.child(
@@ -1662,7 +1662,7 @@ impl GlobalChatApp {
         }
 
         // 9c. Person Member Dropdown Menu
-        if let Some(pid_person) = self.person_menu_participant_id.clone() {
+        if let Some(pid_person) = self.person_menu_participant_id.clone().filter(|_| chat) {
             if let Some(hp) = self.participants.iter().find(|p| p.id == pid_person).cloned() {
                 let placement = compute_point_menu_placement(self.overlay_anchor, 200.0, 260.0, vp, false, 8.0);
                 let is_self = crate::persistence::is_self_participant(&hp);
@@ -1737,7 +1737,7 @@ impl GlobalChatApp {
         }
 
         // 9d. Shared Context Sort Popover
-        if self.sc_sort_menu_open {
+        if chat && self.sc_sort_menu_open {
             let placement = compute_point_menu_placement(self.overlay_anchor, 160.0, 160.0, vp, false, 8.0);
             overlay_root = overlay_root.child(
                 anchored()
@@ -1783,7 +1783,7 @@ impl GlobalChatApp {
         }
 
         // 9e. Shared Context Upload Popover (Files vs Folder)
-        if self.sc_upload_menu_open {
+        if chat && self.sc_upload_menu_open {
             let placement = compute_point_menu_placement(self.overlay_anchor, 176.0, 110.0, vp, false, 8.0);
             overlay_root = overlay_root.child(
                 anchored()
@@ -1819,7 +1819,7 @@ impl GlobalChatApp {
         }
 
         // 9f. Shared Context File Action & Agent Access Popover
-        if let Some(fid) = self.shared_file_menu_id.clone() {
+        if let Some(fid) = self.shared_file_menu_id.clone().filter(|_| chat) {
             if let Some(file) = self.shared_files.iter().find(|f| f.id == fid).cloned() {
                 let placement = compute_point_menu_placement(self.overlay_anchor, 220.0, 320.0, vp, false, 8.0);
                 let meta = self.active_room_metadata();
@@ -1924,7 +1924,7 @@ impl GlobalChatApp {
         }
 
         // 10. Animated Room-Created Checkmark Confirmation & Global Toast Feedback
-        if let Some((created_room_name, _)) = self.room_created_banner.clone() {
+        if let Some((created_room_name, _)) = self.room_created_banner.clone().filter(|_| chat) {
             overlay_root = overlay_root.child(
                 anchored()
                     .position(point((vp.width * 0.5 - px(150.0)).max(px(16.0)), px(HEADER_HEIGHT + 8.0)))

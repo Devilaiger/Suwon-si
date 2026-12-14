@@ -922,6 +922,15 @@ pub enum BackendEvent {
     TextDelta { message_id: String, text: String },
     ToolUpdated(ToolCallRecord),
     ApprovalFinished { id: String, accepted: bool },
+    /// The Harness workspace records, reloaded from the backend.
+    HarnessLoaded { agents: Vec<HarnessAgent>, providers: Vec<HarnessProvider>, runs: Vec<HarnessRun>, default_workspace: String },
+    HarnessLoadFailed(String),
+    HarnessActionFailed(String),
+    HarnessProviderSaved(HarnessProvider),
+    HarnessAgentSaved(HarnessAgent),
+    HarnessRunAccepted { run: HarnessRun, agent: Option<HarnessAgent> },
+    /// One Harness run changed state.
+    HarnessRunUpdated(HarnessRun),
     BrowserServerStarted { port: u16, token: String },
     BrowserSessionUpdated(BrowserSessionInfo),
     BrowserSessionClosed(String),
@@ -997,6 +1006,16 @@ pub enum BackendEvent {
 
 pub enum BackendCommand {
     DecideTool(SubmitToolApprovalRequest),
+    /// Reload the Harness workspace records: agents, providers and runs.
+    RefreshHarness,
+    SaveHarnessProvider(UpsertHarnessProviderRequest),
+    SaveHarnessAgent(UpsertHarnessAgentRequest),
+    /// Start a Harness run. `resume` continues the agent's saved session.
+    StartHarnessRun(crate::global_chat::StartHarnessRunRequest),
+    /// Follow one run until it settles.
+    WatchHarnessRun { run_id: String },
+    /// Stop one run.
+    StopHarnessRun { run_id: String },
     EmergencyStop,
     StreamEvent(ClientStreamEvent),
     RegisterParticipant(RegisterParticipantRequest),

@@ -456,20 +456,15 @@ impl DomScripts {
         format!(r#"
 (() => {{
     const grok = {grok};
-    if (grok && Array.from(document.querySelectorAll('[data-testid="usage-limit-notice"]')).some(el => {{
+    const grokLimitNotice = '[data-testid="usage-limit-notice"]';
+    const grokAnswer = '.response-content-markdown, [data-testid="assistant-message-content"], [data-testid="response-content"]';
+    const usageLimitNotices = grok ? Array.from(document.querySelectorAll(grokLimitNotice)).filter(el => {{
         const style = window.getComputedStyle(el);
         return el.getClientRects().length > 0 && style.visibility === 'visible'
             && style.opacity !== '0' && !el.closest('[aria-hidden="true"]');
-    }})) {{
-        return JSON.stringify({{
-            success: false, found: false, count: 0, text: "", blocks: [], is_generating: false,
-            error_code: "provider_usage_limit",
-            error: "Grok’s usage limit has been reached. Try again after it resets."
-        }});
-    }}
+    }}).map(el => (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300)) : undefined;
     const grokProgress = '.result-thinking, .thinking, .search-status, [role="status"], [data-testid="thinking"], [data-testid$="-thinking" i], [data-testid^="thinking-" i], [data-testid*="search-status" i]';
-    const grokAnswer = '.response-content-markdown, [data-testid="assistant-message-content"], [data-testid="response-content"]';
-    const isProgress = el => grok && !!el.closest(grokProgress);
+    const isProgress = el => grok && !!el.closest(grokProgress + ', ' + grokLimitNotice);
     const rawCandidates = Array.from(document.querySelectorAll('{turn_selector}'));
     const filtered = rawCandidates.filter(el => {{
         if (!el || isProgress(el) || el.closest('textarea, [contenteditable="true"], nav, aside, header')) return false;
@@ -480,7 +475,13 @@ impl DomScripts {
             // Container wraps a user turn (e.g. mixed article)
             return false;
         }}
-        const hasVisual = !!(el.querySelector && el.querySelector('img, svg, canvas, table, pre'));
+        const visuals = 'img, svg, canvas, table, pre';
+        if (grok && el.querySelector(grokLimitNotice)) {{
+            const content = el.cloneNode(true);
+            content.querySelectorAll(grokLimitNotice).forEach(notice => notice.remove());
+            return !!(content.textContent || '').trim() || !!content.querySelector(visuals);
+        }}
+        const hasVisual = !!el.querySelector(visuals);
         const txt = (el.innerText || '').trim();
         return txt.length > 0 || hasVisual;
     }});
@@ -492,7 +493,7 @@ impl DomScripts {
         const searching = !!document.querySelector('[data-testid*="search" i], [class*="searching" i]');
         const thinking = !!document.querySelector('.result-thinking, [data-testid*="thinking" i], [class*="thinking" i]');
         const act = searching ? 'Searching' : (thinking ? 'Thinking' : (isGenerating ? 'Generating' : 'Processing'));
-        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || (grok && (thinking || searching)), activity_state: act }});
+        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || (grok && (thinking || searching)), activity_state: act, usage_limit_notices: usageLimitNotices }});
     }}
 
     const topTurns = filtered.filter(el => !filtered.some(other => other !== el && other.contains(el)));
@@ -706,7 +707,7 @@ impl DomScripts {
 
         if (tag === 'p' || blockChildren.length === 0) {{
             visited.add(el);
-            const t = (inlineText(el) || el.innerText || '').replace(/\n{{3,}}/g, '\n\n').trim();
+            const t = (inlineText(el) || (!grok && el.innerText) || '').replace(/\n{{3,}}/g, '\n\n').trim();
             if (t && !/^(Copy|Copy code|Share|Regenerate|Like|Dislike)$/i.test(t)) {{
                 // Check for pure math delimited paragraph like $$...$$
                 if (/^\$\$[\s\S]+\$\$$/.test(t)) {{
@@ -750,7 +751,7 @@ impl DomScripts {
     if (grok && !last.matches(grokAnswer) && !last.querySelector(grokAnswer) &&
         /^(?:(?:#+\s*)?grok\s*)?(?:(?:thinking|reasoning|searching|processing|generating)(?:\s*[.…]+)?\s*)?$/i.test(fullText)) {{
         const phase = hasSearch ? 'Searching' : (hasThink || /thinking|reasoning/i.test(fullText) ? 'Thinking' : activityState);
-        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || hasThink || hasSearch, activity_state: phase }});
+        return JSON.stringify({{ found: false, count: 0, text: "", blocks: [], is_generating: isGenerating || hasThink || hasSearch, activity_state: phase, usage_limit_notices: usageLimitNotices }});
     }}
 
     return JSON.stringify({{
@@ -759,7 +760,8 @@ impl DomScripts {
         text: fullText,
         blocks,
         is_generating: isGenerating,
-        activity_state: activityState
+        activity_state: activityState,
+        usage_limit_notices: usageLimitNotices
     }});
 }})()
 "#)

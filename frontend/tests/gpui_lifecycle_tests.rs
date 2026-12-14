@@ -765,12 +765,86 @@ fn test_gpui_real_window_prepaint_paint_hover_inspect_overlays_and_resize() {
                             app.set_workspace_mode(global_chat_frontend::types::WorkspaceMode::Harness, win, cx);
                             assert_eq!(app.workspace_mode, global_chat_frontend::types::WorkspaceMode::Harness);
                             assert!(!app.workspace_menu_open);
+                            app.harness_loaded = true;
+                            app.harness_providers.push(global_chat_frontend::global_chat::HarnessProvider {
+                                id: "fixture-provider".into(),
+                                display_name: "Local Lab".into(),
+                                models: vec!["test-model".into()],
+                                ..Default::default()
+                            });
+                            app.harness_agents.push(global_chat_frontend::global_chat::HarnessAgent {
+                                id: "fixture-agent".into(),
+                                provider_id: "fixture-provider".into(),
+                                display_name: "Fixture agent".into(),
+                                model_id: "test-model".into(),
+                                workspace_path: r"C:\Demo\Workspace".into(),
+                                ..Default::default()
+                            });
+                            app.harness_runs.push(global_chat_frontend::global_chat::HarnessRun {
+                                id: "fixture-run".into(),
+                                session_id: "fixture-session".into(),
+                                agent_id: "fixture-agent".into(),
+                                prompt_text: "Review the build".into(),
+                                result_text: "Build ready".into(),
+                                state: "COMPLETED".into(),
+                                ..Default::default()
+                            });
+                            app.harness_default_workspace = r"C:\Demo\Default".into();
+                            app.harness_workspaces.push(r"C:\Demo\Added".into());
                         })
                         .unwrap();
                     cx.update_window(any_win, |_, window, cx| {
                         let _ = window.draw(cx);
                     })
                     .unwrap();
+                    for menu in [
+                        global_chat_frontend::components::harness::HarnessMenu::Workspace,
+                        global_chat_frontend::components::harness::HarnessMenu::Model,
+                        global_chat_frontend::components::harness::HarnessMenu::ModelList,
+                        global_chat_frontend::components::harness::HarnessMenu::Mode,
+                        global_chat_frontend::components::harness::HarnessMenu::Permissions,
+                        global_chat_frontend::components::harness::HarnessMenu::Commands,
+                    ] {
+                        window.update(cx, |app, _, cx| {
+                            app.harness_menu = Some(menu);
+                            app.overlay_anchor = point(px(530.0), px(470.0));
+                            cx.notify();
+                        }).unwrap();
+                        cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                    }
+                    window.update(cx, |app, _, cx| {
+                        app.harness_menu = None;
+                        app.harness_tools_open = true;
+                        app.harness_more_tools = true;
+                        cx.notify();
+                    }).unwrap();
+                    cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                    for (page, activity, details) in [
+                        (global_chat_frontend::components::harness::HarnessPage::Sessions, false, true),
+                        (global_chat_frontend::components::harness::HarnessPage::Sessions, true, true),
+                        (global_chat_frontend::components::harness::HarnessPage::Providers, false, false),
+                        (global_chat_frontend::components::harness::HarnessPage::Agents, false, false),
+                        (global_chat_frontend::components::harness::HarnessPage::Runs, true, false),
+                    ] {
+                        window.update(cx, |app, _, cx| {
+                            assert!(!app.visible_left && !app.visible_right);
+                            assert!(app.harness_tools_open);
+                            app.harness_page = page;
+                            app.harness_menu = None;
+                            app.harness_selected_session = Some("fixture-session".into());
+                            app.harness_activity = activity;
+                            app.harness_details = details;
+                            cx.notify();
+                        }).unwrap();
+                        cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+                    }
+                    window.update(cx, |app, _, cx| {
+                        app.harness_page = global_chat_frontend::components::harness::HarnessPage::Sessions;
+                        app.harness_menu = Some(global_chat_frontend::components::harness::HarnessMenu::Session);
+                        app.harness_rail_collapsed = true;
+                        cx.notify();
+                    }).unwrap();
+                    cx.update_window(any_win, |_, window, cx| { let _ = window.draw(cx); }).unwrap();
                     window
                         .update(cx, |app, _, cx| {
                             let target = app.active_room.clone();

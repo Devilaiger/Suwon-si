@@ -89,6 +89,56 @@ class ChatOrchestratorStub:
                 request_serializer=chat__system__pb2.IngestMediaChunk.SerializeToString,
                 response_deserializer=chat__system__pb2.IngestMediaResponse.FromString,
                 _registered_method=True)
+        self.ListHarnessProviders = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/ListHarnessProviders',
+                request_serializer=chat__system__pb2.ListHarnessProvidersRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.ListHarnessProvidersResponse.FromString,
+                _registered_method=True)
+        self.UpsertHarnessProvider = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/UpsertHarnessProvider',
+                request_serializer=chat__system__pb2.UpsertHarnessProviderRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.UpsertHarnessProviderResponse.FromString,
+                _registered_method=True)
+        self.DeleteHarnessProvider = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/DeleteHarnessProvider',
+                request_serializer=chat__system__pb2.DeleteHarnessProviderRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.DeleteHarnessProviderResponse.FromString,
+                _registered_method=True)
+        self.ListHarnessAgents = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/ListHarnessAgents',
+                request_serializer=chat__system__pb2.ListHarnessAgentsRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.ListHarnessAgentsResponse.FromString,
+                _registered_method=True)
+        self.UpsertHarnessAgent = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/UpsertHarnessAgent',
+                request_serializer=chat__system__pb2.UpsertHarnessAgentRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.UpsertHarnessAgentResponse.FromString,
+                _registered_method=True)
+        self.DeleteHarnessAgent = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/DeleteHarnessAgent',
+                request_serializer=chat__system__pb2.DeleteHarnessAgentRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.DeleteHarnessAgentResponse.FromString,
+                _registered_method=True)
+        self.StartHarnessRun = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/StartHarnessRun',
+                request_serializer=chat__system__pb2.StartHarnessRunRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.StartHarnessRunResponse.FromString,
+                _registered_method=True)
+        self.GetHarnessRun = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/GetHarnessRun',
+                request_serializer=chat__system__pb2.GetHarnessRunRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.GetHarnessRunResponse.FromString,
+                _registered_method=True)
+        self.ListHarnessRuns = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/ListHarnessRuns',
+                request_serializer=chat__system__pb2.ListHarnessRunsRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.ListHarnessRunsResponse.FromString,
+                _registered_method=True)
+        self.StopHarnessRun = channel.unary_unary(
+                '/globalchat.v1.ChatOrchestrator/StopHarnessRun',
+                request_serializer=chat__system__pb2.StopHarnessRunRequest.SerializeToString,
+                response_deserializer=chat__system__pb2.StopHarnessRunResponse.FromString,
+                _registered_method=True)
 
 
 class ChatOrchestratorServicer:
@@ -160,6 +210,66 @@ class ChatOrchestratorServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListHarnessProviders(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpsertHarnessProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteHarnessProvider(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListHarnessAgents(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpsertHarnessAgent(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteHarnessAgent(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StartHarnessRun(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetHarnessRun(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListHarnessRuns(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StopHarnessRun(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ChatOrchestratorServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -217,6 +327,56 @@ def add_ChatOrchestratorServicer_to_server(servicer, server):
                     servicer.IngestMedia,
                     request_deserializer=chat__system__pb2.IngestMediaChunk.FromString,
                     response_serializer=chat__system__pb2.IngestMediaResponse.SerializeToString,
+            ),
+            'ListHarnessProviders': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListHarnessProviders,
+                    request_deserializer=chat__system__pb2.ListHarnessProvidersRequest.FromString,
+                    response_serializer=chat__system__pb2.ListHarnessProvidersResponse.SerializeToString,
+            ),
+            'UpsertHarnessProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertHarnessProvider,
+                    request_deserializer=chat__system__pb2.UpsertHarnessProviderRequest.FromString,
+                    response_serializer=chat__system__pb2.UpsertHarnessProviderResponse.SerializeToString,
+            ),
+            'DeleteHarnessProvider': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteHarnessProvider,
+                    request_deserializer=chat__system__pb2.DeleteHarnessProviderRequest.FromString,
+                    response_serializer=chat__system__pb2.DeleteHarnessProviderResponse.SerializeToString,
+            ),
+            'ListHarnessAgents': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListHarnessAgents,
+                    request_deserializer=chat__system__pb2.ListHarnessAgentsRequest.FromString,
+                    response_serializer=chat__system__pb2.ListHarnessAgentsResponse.SerializeToString,
+            ),
+            'UpsertHarnessAgent': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertHarnessAgent,
+                    request_deserializer=chat__system__pb2.UpsertHarnessAgentRequest.FromString,
+                    response_serializer=chat__system__pb2.UpsertHarnessAgentResponse.SerializeToString,
+            ),
+            'DeleteHarnessAgent': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteHarnessAgent,
+                    request_deserializer=chat__system__pb2.DeleteHarnessAgentRequest.FromString,
+                    response_serializer=chat__system__pb2.DeleteHarnessAgentResponse.SerializeToString,
+            ),
+            'StartHarnessRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartHarnessRun,
+                    request_deserializer=chat__system__pb2.StartHarnessRunRequest.FromString,
+                    response_serializer=chat__system__pb2.StartHarnessRunResponse.SerializeToString,
+            ),
+            'GetHarnessRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetHarnessRun,
+                    request_deserializer=chat__system__pb2.GetHarnessRunRequest.FromString,
+                    response_serializer=chat__system__pb2.GetHarnessRunResponse.SerializeToString,
+            ),
+            'ListHarnessRuns': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListHarnessRuns,
+                    request_deserializer=chat__system__pb2.ListHarnessRunsRequest.FromString,
+                    response_serializer=chat__system__pb2.ListHarnessRunsResponse.SerializeToString,
+            ),
+            'StopHarnessRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.StopHarnessRun,
+                    request_deserializer=chat__system__pb2.StopHarnessRunRequest.FromString,
+                    response_serializer=chat__system__pb2.StopHarnessRunResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -516,6 +676,276 @@ class ChatOrchestrator:
             '/globalchat.v1.ChatOrchestrator/IngestMedia',
             chat__system__pb2.IngestMediaChunk.SerializeToString,
             chat__system__pb2.IngestMediaResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListHarnessProviders(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/ListHarnessProviders',
+            chat__system__pb2.ListHarnessProvidersRequest.SerializeToString,
+            chat__system__pb2.ListHarnessProvidersResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpsertHarnessProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/UpsertHarnessProvider',
+            chat__system__pb2.UpsertHarnessProviderRequest.SerializeToString,
+            chat__system__pb2.UpsertHarnessProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteHarnessProvider(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/DeleteHarnessProvider',
+            chat__system__pb2.DeleteHarnessProviderRequest.SerializeToString,
+            chat__system__pb2.DeleteHarnessProviderResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListHarnessAgents(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/ListHarnessAgents',
+            chat__system__pb2.ListHarnessAgentsRequest.SerializeToString,
+            chat__system__pb2.ListHarnessAgentsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpsertHarnessAgent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/UpsertHarnessAgent',
+            chat__system__pb2.UpsertHarnessAgentRequest.SerializeToString,
+            chat__system__pb2.UpsertHarnessAgentResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteHarnessAgent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/DeleteHarnessAgent',
+            chat__system__pb2.DeleteHarnessAgentRequest.SerializeToString,
+            chat__system__pb2.DeleteHarnessAgentResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartHarnessRun(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/StartHarnessRun',
+            chat__system__pb2.StartHarnessRunRequest.SerializeToString,
+            chat__system__pb2.StartHarnessRunResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetHarnessRun(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/GetHarnessRun',
+            chat__system__pb2.GetHarnessRunRequest.SerializeToString,
+            chat__system__pb2.GetHarnessRunResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListHarnessRuns(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/ListHarnessRuns',
+            chat__system__pb2.ListHarnessRunsRequest.SerializeToString,
+            chat__system__pb2.ListHarnessRunsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StopHarnessRun(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/globalchat.v1.ChatOrchestrator/StopHarnessRun',
+            chat__system__pb2.StopHarnessRunRequest.SerializeToString,
+            chat__system__pb2.StopHarnessRunResponse.FromString,
             options,
             channel_credentials,
             insecure,

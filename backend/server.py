@@ -4,6 +4,7 @@ Governed by: Agents/global_chat_tool_call_grpc_contract.md & production_architec
 """
 
 import os
+import sqlite3
 import sys
 import time
 import json
@@ -11,12 +12,14 @@ import uuid
 import asyncio
 import grpc
 from functools import wraps
+from pathlib import Path
 
 import chat_system_pb2 as pb2
 import chat_system_pb2_grpc as pb2_grpc
 from db import DatabaseManager
 from storage import BlobStoreManager
 from orchestrator import MultiAgentOrchestrator
+from suwon_engine.store import SOLO_AGENT_PREFIX
 
 def rpc_errors(fn):
     @wraps(fn)
@@ -25,7 +28,7 @@ def rpc_errors(fn):
             return await fn(self, request, context)
         except PermissionError:
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Access denied")
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, LookupError, TypeError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid request")
         except asyncio.QueueFull:
             await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Service busy")
@@ -38,6 +41,7 @@ class ChatOrchestratorService(pb2_grpc.ChatOrchestratorServicer):
         self.orchestrator = orchestrator
         self.principal_id = principal_id
         self.collaboration = None
+        self.engine = None
 
     @rpc_errors
     async def Handshake(self, request: pb2.HandshakeRequest, context: grpc.aio.ServicerContext) -> pb2.HandshakeResponse:
@@ -345,7 +349,223 @@ class ChatOrchestratorService(pb2_grpc.ChatOrchestratorServicer):
                     await self.collaboration.gateway.stop_room(room['room_id'])
                 a,b = await self.orchestrator.stop(room["room_id"])
                 streams,calls = streams+a,calls+b
+        # Stop all also stops the built-in engine's own work.
+        if self.engine is not None:
+            if request.room_id:
+                await self.engine.stop_room(request.room_id)
+            else:
+                await self.engine.stop_all()
         return pb2.EmergencyStopAllResponse(cancelled_streams=streams,terminated_tool_calls=calls)
+
+    # ── Built-in Harness engine ───────────────────────────────────────────
+
+    def _engine(self):
+        if self.engine is None:
+            raise PermissionError('The built-in engine is not available')
+        return self.engine
+
+    def _provider_message(self, route) -> pb2.HarnessProvider:
+        return pb2.HarnessProvider(
+            id=route.provider_id,
+            route_key=route.route,
+            display_name=route.display_name,
+            api=route.api,
+            base_url=route.base_url,
+            models=list(route.model_ids()),
+            credential_ref=route.credential_ref or '',
+            enabled=True)
+
+    def _agent_message(self, agent) -> pb2.HarnessAgent:
+        return pb2.HarnessAgent(
+            id=agent['id'],
+            display_name='Standard mode' if agent['id'].startswith(SOLO_AGENT_PREFIX)
+            else agent['display_name'],
+            provider_id=agent['provider_id'],
+            model_id=agent['model_id'],
+            workspace_path=agent['workspace_path'],
+            instructions=agent['instructions'],
+            skills=list(agent['skills']),
+            tool_allowlist=list(agent['tool_allowlist']),
+            approval_policy=agent['approval_policy'],
+            enabled=agent['enabled'])
+
+    def _run_message(self, run, engine_session_id='') -> pb2.HarnessRun:
+        error = (run or {}).get('error') or {}
+        return pb2.HarnessRun(
+            id=run['id'],
+            agent_id=run['agent_id'],
+            session_id=run['session_id'],
+            engine_session_id=engine_session_id,
+            room_id=run['room_id'] or '',
+            state=run['state'],
+            prompt_text=run['prompt_text'],
+            result_text=run['result_text'],
+            error_message=str(error.get('message', '')) if error else '',
+            created_at_ms=run['created_at_ms'],
+            updated_at_ms=run['updated_at_ms'])
+
+    @rpc_errors
+    async def ListHarnessProviders(self, request: pb2.ListHarnessProvidersRequest, context: grpc.aio.ServicerContext) -> pb2.ListHarnessProvidersResponse:
+        engine = self._engine()
+        routes = await engine.store.list_providers(self.principal_id)
+        return pb2.ListHarnessProvidersResponse(
+            providers=[self._provider_message(route) for route in routes])
+
+    @rpc_errors
+    async def UpsertHarnessProvider(self, request: pb2.UpsertHarnessProviderRequest, context: grpc.aio.ServicerContext) -> pb2.UpsertHarnessProviderResponse:
+        engine = self._engine()
+        from suwon_engine import providers
+        message = request.provider
+        if not message.display_name or not message.api or not message.base_url:
+            raise ValueError('A provider needs a name, a dialect and an endpoint')
+        if not list(message.models):
+            raise ValueError('A provider needs at least one model')
+        if message.api not in providers.SUPPORTED_APIS:
+            raise ValueError('Unsupported wire dialect')
+        route = providers.ProviderRoute(
+            provider_id=request.provider_id or '',
+            display_name=message.display_name,
+            api=message.api,
+            base_url=message.base_url,
+            models=list(message.models),
+            credential_ref=message.credential_ref or None)
+        now = int(time.time() * 1000)
+        if request.provider_id:
+            existing = await engine.store.get_provider(request.provider_id)
+            if existing is None:
+                raise KeyError('Unknown provider')
+            await engine.store.update_provider(request.provider_id, route, now)
+            provider_id = request.provider_id
+        else:
+            provider_id = await engine.store.create_provider(
+                self.principal_id, route, now, template_key=message.template_key or message.display_name)
+        stored = await engine.store.get_provider(provider_id)
+        return pb2.UpsertHarnessProviderResponse(provider=self._provider_message(stored))
+
+    @rpc_errors
+    async def DeleteHarnessProvider(self, request: pb2.DeleteHarnessProviderRequest, context: grpc.aio.ServicerContext) -> pb2.DeleteHarnessProviderResponse:
+        engine = self._engine()
+        in_use = await self.db.fetch_one(
+            'SELECT id FROM harness_agents WHERE provider_id=?', (request.provider_id,))
+        if in_use:
+            raise ValueError('A Harness agent still uses this provider')
+        try:
+            await engine.store.delete_provider(request.provider_id)
+        except sqlite3.IntegrityError as error:
+            raise ValueError('A Harness agent still uses this provider') from error
+        return pb2.DeleteHarnessProviderResponse(deleted=True)
+
+    @rpc_errors
+    async def ListHarnessAgents(self, request: pb2.ListHarnessAgentsRequest, context: grpc.aio.ServicerContext) -> pb2.ListHarnessAgentsResponse:
+        engine = self._engine()
+        agents = await engine.store.list_agents(self.principal_id)
+        return pb2.ListHarnessAgentsResponse(
+            agents=[self._agent_message(agent) for agent in agents],
+            default_workspace_path=engine.default_workspace.as_posix())
+
+    @rpc_errors
+    async def UpsertHarnessAgent(self, request: pb2.UpsertHarnessAgentRequest, context: grpc.aio.ServicerContext) -> pb2.UpsertHarnessAgentResponse:
+        engine = self._engine()
+        message = request.agent
+        if not message.display_name or not message.provider_id or not message.model_id:
+            raise ValueError('A Harness agent needs a name, a provider and a model')
+        if not message.workspace_path:
+            raise ValueError('A Harness agent needs a workspace')
+        if message.approval_policy and message.approval_policy not in ('never', 'ask', 'always'):
+            raise ValueError('Unsupported approval policy')
+        values = {
+            'display_name': message.display_name,
+            'provider_id': message.provider_id,
+            'model_id': message.model_id,
+            'workspace_path': message.workspace_path,
+            'instructions': message.instructions,
+            'skills': list(message.skills),
+            'tool_allowlist': list(message.tool_allowlist),
+            'approval_policy': message.approval_policy or 'ask',
+            'enabled': message.enabled if message.HasField('enabled') else True,
+        }
+        now = int(time.time() * 1000)
+        if request.agent_id:
+            existing = await engine.store.get_agent(request.agent_id)
+            if existing is None or existing['owner_id'] != self.principal_id:
+                raise KeyError('Unknown Harness agent')
+            if request.agent_id.startswith(SOLO_AGENT_PREFIX):
+                raise ValueError('Standalone model profiles are managed by the Harness')
+            await engine.store.update_agent(request.agent_id, values, now)
+            agent_id = request.agent_id
+        else:
+            agent_id = await engine.store.create_agent(self.principal_id, values, now)
+        stored = await engine.store.get_agent(agent_id)
+        return pb2.UpsertHarnessAgentResponse(agent=self._agent_message(stored))
+
+    @rpc_errors
+    async def DeleteHarnessAgent(self, request: pb2.DeleteHarnessAgentRequest, context: grpc.aio.ServicerContext) -> pb2.DeleteHarnessAgentResponse:
+        self._engine()
+        if request.agent_id.startswith(SOLO_AGENT_PREFIX):
+            raise ValueError('Standalone model profiles are managed by the Harness')
+        await self.db.execute_write('DELETE FROM harness_agents WHERE id=? AND owner_id=?',
+                                    (request.agent_id, self.principal_id))
+        return pb2.DeleteHarnessAgentResponse(deleted=True)
+
+    @rpc_errors
+    async def StartHarnessRun(self, request: pb2.StartHarnessRunRequest, context: grpc.aio.ServicerContext) -> pb2.StartHarnessRunResponse:
+        engine = self._engine()
+        agent_id = request.agent_id
+        if request.HasField('launch'):
+            if agent_id or request.resume or request.session_id or request.room_id or request.parent_message_id:
+                raise ValueError('A configured model can only start a new standalone session')
+            launch = request.launch
+            if not launch.provider_id or not launch.model_id or not request.prompt.strip():
+                raise ValueError('Choose a model and enter a message')
+            workspace = Path(launch.workspace_path) if launch.workspace_path else engine.default_workspace
+            if not workspace.is_absolute() or not workspace.is_dir():
+                raise ValueError('Choose an existing workspace folder')
+            agent_id = await engine.store.resolve_solo_agent(
+                self.principal_id, launch.provider_id, launch.model_id,
+                workspace.resolve().as_posix(), int(time.time() * 1000))
+        if request.room_id:
+            await self.db.require_member(request.room_id, self.principal_id, write=True)
+        run_id = await engine.start_run(
+            self.principal_id, agent_id, request.prompt,
+            scope='ROOM' if request.room_id else 'STANDALONE',
+            room_id=request.room_id or None,
+            parent_message_id=request.parent_message_id or None,
+            resume=request.resume, session_id=request.session_id or None)
+        run = await engine.store.get_run(run_id)
+        session = await engine.store.get_session(run['session_id'])
+        agent = await engine.store.get_agent(run['agent_id'])
+        return pb2.StartHarnessRunResponse(
+            run=self._run_message(run, session['engine_session_id'] if session else ''),
+            agent=self._agent_message(agent) if agent else None)
+
+    @rpc_errors
+    async def GetHarnessRun(self, request: pb2.GetHarnessRunRequest, context: grpc.aio.ServicerContext) -> pb2.GetHarnessRunResponse:
+        engine = self._engine()
+        run = await engine.store.get_run(request.run_id)
+        if run is None or run['owner_id'] != self.principal_id:
+            raise KeyError('Unknown run')
+        session = await engine.store.get_session(run['session_id'])
+        return pb2.GetHarnessRunResponse(
+            run=self._run_message(run, session['engine_session_id'] if session else ''))
+
+    @rpc_errors
+    async def ListHarnessRuns(self, request: pb2.ListHarnessRunsRequest, context: grpc.aio.ServicerContext) -> pb2.ListHarnessRunsResponse:
+        engine = self._engine()
+        runs = await engine.store.list_runs(self.principal_id,
+                                            agent_id=request.agent_id or None,
+                                            room_id=request.room_id or None)
+        return pb2.ListHarnessRunsResponse(runs=[self._run_message(run) for run in runs])
+
+    @rpc_errors
+    async def StopHarnessRun(self, request: pb2.StopHarnessRunRequest, context: grpc.aio.ServicerContext) -> pb2.StopHarnessRunResponse:
+        engine = self._engine()
+        target = await engine.store.get_run(request.run_id)
+        if target is None or target['owner_id'] != self.principal_id:
+            raise KeyError('Unknown run')
+        run = await engine.stop_run(request.run_id)
+        if run is None:
+            raise KeyError('Unknown run')
+        return pb2.StopHarnessRunResponse(run=self._run_message(run))
 
     @rpc_errors
     async def IngestMedia(self, request_iterator, context: grpc.aio.ServicerContext) -> pb2.IngestMediaResponse:

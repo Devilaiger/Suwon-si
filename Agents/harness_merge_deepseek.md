@@ -1,16 +1,14 @@
-# Common Chat × DeepSeek Harness — one merged harness
+# Common Chat × DeepSeek Harness — earlier protocol integration study
 
-**Status: PLAN ONLY. Nothing in this document is shipped, implemented, or verified at
-runtime.** No Common source file has been changed for this work as of 2026-12-12.
+**Historical, 2026-12-12.** The protocol-level approach below was a design study.
+The current implementation direction is the [Suwon-si built-in engine plan](external_agent_execution_deepseek_harness.md).
 
 The operator's intent, in their words: *"merging the chat with DeepSeek Harness and making
 one of the most powerful harness that we can use."*
 
-This document plans that merge. The earlier, narrower plan — *"add DeepSeek Harness as a
-managed provider and a fourth MCP client"* — is
-[`external_agent_execution_deepseek_harness.md`](external_agent_execution_deepseek_harness.md)
-and is retained as the **provider-integration track** inside this larger program (§7,
-Phase 0). This document supersedes it as the framing document.
+The previous provider-integration proposal is available in Git at
+`128a7a3e7bce:Agents/external_agent_execution_deepseek_harness.md`. The upstream
+protocol and capability research below remains available for the source merge.
 
 ---
 

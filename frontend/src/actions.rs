@@ -5,6 +5,78 @@ use crate::time::*;
 use crate::global_chat::*;
 
 impl GlobalChatApp {
+    /// Starts one Harness task on the selected agent.
+    ///
+    /// A new task opens a fresh engine session. Continuing restores the
+    /// agent's saved session in the same scope.
+    pub fn start_harness_task(&mut self, resume: bool, cx: &mut Context<Self>) {
+        if self.harness_busy || self.harness_loading || !self.is_connected
+            || self.harness_page != crate::components::harness::HarnessPage::Sessions
+        {
+            return;
+        }
+        let session_id = self.harness_selected_session.clone().filter(|_| resume).unwrap_or_default();
+        let agent_id = if resume {
+            let Some(run) = self.harness_runs.iter().find(|run| run.session_id == session_id && !session_id.is_empty()) else {
+                return;
+            };
+            Some(run.agent_id.clone())
+        } else {
+            self.harness_selected_agent.clone()
+        };
+        let launch = if !resume && agent_id.is_none() { self.harness_launch() } else { None };
+        if agent_id.is_none() && launch.is_none() {
+            self.harness_notice = "Choose a configured model to start the session.".into();
+            cx.notify();
+            return;
+        }
+        if let Some(id) = agent_id.as_deref() {
+            if !self.harness_agents.iter().any(|agent| agent.id == id && self.harness_agent_available(agent))
+                || self.harness_runs.iter().any(|run| {
+                    run.agent_id == id && matches!(run.state.as_str(), "QUEUED" | "RUNNING" | "AWAITING_APPROVAL")
+                })
+            {
+                return;
+            }
+        }
+        let prompt = self.harness_editor.read(cx).text();
+        if prompt.trim().is_empty() {
+            self.harness_notice = "Describe the task before starting a run.".to_string();
+            cx.notify();
+            return;
+        }
+        self.harness_notice = if resume {
+            "Continuing the saved session…".to_string()
+        } else {
+            "Starting a new session…".to_string()
+        };
+        self.harness_busy = self.cmd_tx.as_ref().is_some_and(|tx|
+            tx.try_send(BackendCommand::StartHarnessRun(StartHarnessRunRequest {
+                agent_id: agent_id.unwrap_or_default(), prompt, resume, session_id, launch,
+                ..Default::default()
+            })).is_ok());
+        if !self.harness_busy {
+            self.harness_notice = "Harness backend is unavailable. Try again after connecting.".into();
+        }
+        cx.notify();
+    }
+
+    pub fn refresh_harness(&mut self, cx: &mut Context<Self>) {
+        if !self.harness_loading && !self.harness_busy {
+            self.harness_loading = self.cmd_tx.as_ref().is_some_and(|tx|
+                tx.try_send(BackendCommand::RefreshHarness).is_ok());
+            cx.notify();
+        }
+    }
+
+    fn record_harness_run(&mut self, run: HarnessRun) {
+        if let Some(existing) = self.harness_runs.iter_mut().find(|row| row.id == run.id) {
+            *existing = run;
+        } else {
+            self.harness_runs.insert(0, run);
+        }
+    }
+
     pub fn cancel_active_ui_generations(&mut self) {
         self.relay_epoch = self.relay_epoch.wrapping_add(1);
         self.relay_leases.clear();
@@ -497,7 +569,11 @@ impl GlobalChatApp {
         cx: &mut Context<Self>,
     ) {
         self.workspace_mode = mode;
-        self.workspace_menu_open = false;
+        self.dismiss_all_floating_overlays();
+        self.command_open = false;
+        self.left_overlay_open = false;
+        self.right_overlay_open = false;
+        self.resizing_panel = None;
         self.persist_ui_prefs();
         match mode {
             WorkspaceMode::ChatRoom => {
@@ -507,6 +583,7 @@ impl GlobalChatApp {
             }
             WorkspaceMode::Harness => {
                 window.focus(&self.focus_handle);
+                self.refresh_harness(cx);
             }
         }
         cx.notify();
@@ -715,6 +792,63 @@ impl GlobalChatApp {
                         m.text.push_str(&text);
                         if self.follow_latest && !self.search_active { self.feed_list_state.scroll_to_reveal_item(self.messages.len().saturating_sub(1)); } else { self.pending_latest = true; }
                     }
+                }
+                BackendEvent::HarnessLoaded { agents, providers, runs, default_workspace } => {
+                    self.harness_loading = false;
+                    self.harness_loaded = true;
+                    self.harness_agents = agents;
+                    self.harness_providers = providers;
+                    self.harness_runs = runs;
+                    self.harness_default_workspace = default_workspace;
+                    if !self.harness_agents.iter().any(|agent| Some(&agent.id) == self.harness_selected_agent.as_ref()) {
+                        self.harness_selected_agent = None;
+                    }
+                }
+                BackendEvent::HarnessLoadFailed(error) => {
+                    self.harness_loading = false;
+                    self.harness_loaded = true;
+                    self.harness_notice = error;
+                }
+                BackendEvent::HarnessActionFailed(error) => {
+                    self.harness_busy = false;
+                    self.harness_notice = error;
+                }
+                BackendEvent::HarnessProviderSaved(provider) => {
+                    self.harness_busy = false;
+                    self.harness_setup = None;
+                    self.harness_notice = "Provider saved.".into();
+                    self.harness_providers.push(provider);
+                }
+                BackendEvent::HarnessAgentSaved(agent) => {
+                    self.harness_busy = false;
+                    self.harness_setup = None;
+                    self.harness_notice = "Agent saved.".into();
+                    self.harness_workspace = Some(agent.workspace_path.clone());
+                    self.harness_selected_agent = Some(agent.id.clone());
+                    self.harness_agents.push(agent);
+                }
+                BackendEvent::HarnessRunAccepted { run, agent } => {
+                    self.harness_busy = false;
+                    self.harness_notice.clear();
+                    if self.harness_editor.read(cx).text() == run.prompt_text {
+                        self.harness_editor.update(cx, |editor, cx| editor.clear(cx));
+                    }
+                    self.harness_selected_session = Some(run.session_id.clone());
+                    self.harness_selected_run = None;
+                    self.harness_menu = None;
+                    if let Some(agent) = agent {
+                        if !self.harness_agents.iter().any(|existing| existing.id == agent.id) {
+                            self.harness_agents.push(agent);
+                        }
+                    }
+                    self.harness_transcript_scroll.scroll_to_bottom();
+                    if let Some(tx) = &self.cmd_tx {
+                        let _ = tx.try_send(BackendCommand::WatchHarnessRun { run_id: run.id.clone() });
+                    }
+                    self.record_harness_run(run);
+                }
+                BackendEvent::HarnessRunUpdated(run) => {
+                    self.record_harness_run(run);
                 }
                 BackendEvent::ToolUpdated(tool) => {
                     if tool.state == 3 {
@@ -4207,6 +4341,7 @@ impl GlobalChatApp {
     }
 
     pub fn dismiss_all_floating_overlays(&mut self) {
+        self.harness_menu = None;
         self.active_msg_menu = None;
         self.reaction_picker_msg_id = None;
         self.room_context_menu = None;

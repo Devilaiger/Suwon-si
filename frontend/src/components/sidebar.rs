@@ -177,6 +177,8 @@ impl GlobalChatApp {
 
     pub fn render_left_chrome_slot_view(&mut self, compact: bool, use_rail: bool, is_drawer: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let ws_name = self.current_workspace.clone();
+        let is_harness = self.workspace_mode == WorkspaceMode::Harness;
+        let header_height = if is_harness { crate::components::harness::HARNESS_CHROME_HEIGHT } else { HEADER_HEIGHT };
         if use_rail {
             return div()
                 .flex()
@@ -226,9 +228,14 @@ impl GlobalChatApp {
             .flex_row()
             .when(is_drawer, |d| d.w_full())
             .when(!is_drawer, |d| d.w(px(sidebar_w)).min_w(px(LEFT_MIN)))
+            .when(is_harness, |d| d.w_full().min_w(px(0.0)))
             .flex_shrink_0()
-            .h(px(HEADER_HEIGHT))
-            .bg(rgba(SIDEBAR_LEFT_GLASS()))
+            .h(px(header_height))
+            .bg(if is_harness {
+                rgb(crate::components::harness::harness_rail()).into()
+            } else {
+                rgba(SIDEBAR_LEFT_GLASS())
+            })
             .border_r_1()
             .border_b_1()
             .border_color(rgba(SIDEBAR_GLASS_RIM()))
@@ -236,7 +243,7 @@ impl GlobalChatApp {
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .h(px(HEADER_HEIGHT - TOP_RESIZE_EDGE_PX))
+                    .h(px(header_height - TOP_RESIZE_EDGE_PX))
                     .mt(px(TOP_RESIZE_EDGE_PX))
                     .pl_3()
                     .pr_2()
@@ -348,7 +355,7 @@ impl GlobalChatApp {
                                                 .font_weight(FontWeight::NORMAL)
                                                 .text_color(rgb(INK_MUTED()))
                                                 .truncate()
-                                                .child("Humans + AI workspace"),
+                                                .child(if is_harness { "Solo Harness" } else { "Humans + AI workspace" }),
                                         )
                                     }),
                             )
@@ -373,7 +380,7 @@ impl GlobalChatApp {
                             .h_full()
                             .window_control_area(WindowControlArea::Drag),
                     )
-                    .child(
+                    .when(!is_harness, |row| row.child(
                         div()
                             .id("btn-left-sidebar-collapse").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
                             .tooltip(simple_tooltip(if is_drawer { "Close navigation drawer" } else { "Collapse to minimal icon rail" }))
@@ -395,7 +402,7 @@ impl GlobalChatApp {
                                 }
                                 cx.notify();
                             })),
-                    ),
+                    )),
             )
     }
 

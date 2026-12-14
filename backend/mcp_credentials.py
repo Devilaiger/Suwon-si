@@ -66,3 +66,65 @@ def load(name):
         return value
     finally:
         api.CredFree(entry)
+
+
+# ── Engine model credentials ────────────────────────────────────────────────
+#
+# The engine's model secrets live in their own credential namespace. They are
+# never MCP connection tokens and never share their storage with them.
+
+
+def llm_target(name):
+    if not re.fullmatch(r'common-llm-[a-z0-9]{1,32}', name):
+        raise ValueError('Invalid Common engine credential name')
+    return 'Common/EngineLLM/' + name
+
+
+def save_llm(name, secret):
+    """Store one engine model secret in Windows Credential Manager."""
+    if not isinstance(secret, str) or not 1 <= len(secret) <= 1024:
+        raise ValueError('Invalid engine model credential')
+    api = ctypes.WinDLL('Advapi32', use_last_error=True)
+    api.CredWriteW.argtypes = (ctypes.POINTER(Credential), wintypes.DWORD)
+    api.CredWriteW.restype = wintypes.BOOL
+    encoded = secret.encode('utf-8')
+    blob = ctypes.create_string_buffer(encoded)
+    entry = Credential(type=CRED_TYPE_GENERIC, target=llm_target(name), size=len(encoded),
+                       blob=ctypes.addressof(blob), persist=CRED_PERSIST_LOCAL_MACHINE, user='Common')
+    try:
+        if not api.CredWriteW(ctypes.byref(entry), 0):
+            raise OSError('Could not save the engine credential in Windows Credential Manager')
+    finally:
+        ctypes.memset(blob, 0, len(encoded))
+
+
+def load_llm(name):
+    """Read one engine model secret. Returns None when it is not stored."""
+    api = ctypes.WinDLL('Advapi32', use_last_error=True)
+    pointer = ctypes.POINTER(Credential)
+    api.CredReadW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(pointer))
+    api.CredReadW.restype = wintypes.BOOL
+    api.CredFree.argtypes = (ctypes.c_void_p,)
+    api.CredFree.restype = None
+    entry = pointer()
+    if not api.CredReadW(llm_target(name), CRED_TYPE_GENERIC, 0, ctypes.byref(entry)):
+        if ctypes.get_last_error() == ERROR_NOT_FOUND:
+            return None
+        raise OSError('Could not read the engine credential in Windows Credential Manager')
+    try:
+        if not 0 < entry.contents.size <= 1024:
+            raise ValueError('Invalid saved engine credential')
+        return ctypes.string_at(entry.contents.blob, entry.contents.size).decode('utf-8')
+    finally:
+        api.CredFree(entry)
+
+
+def delete_llm(name):
+    """Remove one engine model secret."""
+    api = ctypes.WinDLL('Advapi32', use_last_error=True)
+    api.CredDeleteW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD)
+    api.CredDeleteW.restype = wintypes.BOOL
+    if not api.CredDeleteW(llm_target(name), CRED_TYPE_GENERIC, 0):
+        if ctypes.get_last_error() == ERROR_NOT_FOUND:
+            return
+        raise OSError('Could not delete the engine credential in Windows Credential Manager')

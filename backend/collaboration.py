@@ -151,6 +151,8 @@ class Collaboration:
         await self._migrate(1002, 'agent_bridge_v1', 'agent_bridge_schema.sql')
         await self._migrate(1003, 'local_agent_launch_v1', 'local_agent_launch_schema.sql')
         await self._migrate(1004, 'local_agent_queue_boundary_v1', 'local_agent_queue_boundary.sql')
+        await self._migrate(1005, 'suwon_engine_v1', 'suwon_engine_schema.sql')
+        await self._migrate(1006, 'suwon_engine_session_history_v1', 'suwon_engine_session_history.sql')
         await self.db.execute_write(REPAIR_LAUNCH_ROOM_OWNER)
 
     async def _migrate(self, version, name, filename):
@@ -164,7 +166,8 @@ class Collaboration:
             # Online backup before the additive migration, on a dedicated connection.
             import aiosqlite
             label = {1001: 'collaboration', 1002: 'agent-bridge', 1003: 'local-agent-launch',
-                     1004: 'local-agent-queue-boundary'}[version]
+                     1004: 'local-agent-queue-boundary', 1005: 'suwon-engine',
+                     1006: 'suwon-engine-session-history'}[version]
             backup = str(Path(self.db.db_path).with_name('chat-before-' + label + '-' + uuid.uuid4().hex + '.db'))
             async with aiosqlite.connect(self.db.db_path) as connection:
                 await connection.execute('VACUUM INTO ?', (backup,))

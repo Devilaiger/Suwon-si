@@ -44,10 +44,22 @@ impl GlobalChatApp {
         let search_active = self.search_active;
         let is_maximized = window.is_maximized();
         let is_harness = self.workspace_mode == WorkspaceMode::Harness;
+        let header_height = if is_harness { crate::components::harness::HARNESS_CHROME_HEIGHT } else { HEADER_HEIGHT };
+        let harness_rail_docked = is_harness && vp_w >= crate::components::harness::HARNESS_COMPACT_WIDTH;
         let right_open = self.visible_right && !is_harness;
-        let cur_left_w = self.left_width_anim.value;
-        let use_rail_left = self.left_sidebar_rail && cur_left_w <= LEFT_SIDEBAR_RAIL_WIDTH + 4.0;
-        let left_inner_w = if use_rail_left {
+        let cur_left_w = if is_harness {
+            if harness_rail_docked && !self.harness_rail_collapsed {
+                crate::components::harness::HARNESS_RAIL_WIDTH
+            } else {
+                144.0
+            }
+        } else {
+            self.left_width_anim.value
+        };
+        let use_rail_left = !is_harness && self.left_sidebar_rail && cur_left_w <= LEFT_SIDEBAR_RAIL_WIDTH + 4.0;
+        let left_inner_w = if is_harness {
+            cur_left_w
+        } else if use_rail_left {
             LEFT_SIDEBAR_RAIL_WIDTH
         } else {
             self.left_width
@@ -64,14 +76,14 @@ impl GlobalChatApp {
             .flex()
             .flex_row()
             .w_full()
-            .h(px(HEADER_HEIGHT))
+            .h(px(header_height))
             .flex_shrink_0()
-            .bg(rgb(BG_CANVAS()))
+            .bg(rgb(if is_harness { crate::components::harness::harness_canvas() } else { BG_CANVAS() }))
             .when(cur_left_w >= 0.5, |bar| {
                 bar.child(
                     div()
                         .w(px(cur_left_w))
-                        .h(px(HEADER_HEIGHT))
+                        .h(px(header_height))
                         .flex_shrink_0()
                         .overflow_hidden()
                         .opacity(left_opacity)
@@ -80,7 +92,7 @@ impl GlobalChatApp {
                                 .w(px(left_inner_w))
                                 .h_full()
                                 .ml(px(left_offset_x))
-                                .child(self.render_left_chrome_slot_view(compact, use_rail_left, false, cx)),
+                                .child(self.render_left_chrome_slot_view(compact || is_harness, use_rail_left, false, cx)),
                         ),
                 )
             })
@@ -89,10 +101,10 @@ impl GlobalChatApp {
                 div()
                     .flex_1()
                     .min_w(px(260.0))
-                    .h(px(HEADER_HEIGHT))
+                    .h(px(header_height))
                     .flex()
                     .flex_col()
-                    .bg(rgb(BG_CANVAS()))
+                    .bg(rgb(if is_harness { crate::components::harness::harness_canvas() } else { BG_CANVAS() }))
                     .border_b_1()
                     .border_color(rgba(PANEL_HAIRLINE()))
                     .child(
@@ -102,7 +114,7 @@ impl GlobalChatApp {
                             .items_center()
                             .justify_between()
                             .gap_3()
-                            .h(px(HEADER_HEIGHT - TOP_RESIZE_EDGE_PX))
+                            .h(px(header_height - TOP_RESIZE_EDGE_PX))
                             .mt(px(TOP_RESIZE_EDGE_PX))
                             .pl_5()
                             .pr_3()
@@ -115,7 +127,22 @@ impl GlobalChatApp {
                                     .min_w(px(0.0))
                                     .h_full()
                                     .overflow_hidden()
-                                    .when(!self.visible_left, |bar| {
+                                    .when(harness_rail_docked, |bar| {
+                                        bar.child(div()
+                                            .id("harness-toggle-rail").focusable().tab_stop(true)
+                                            .focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
+                                            .tooltip(simple_tooltip(if self.harness_rail_collapsed { "Show workspaces" } else { "Hide workspaces" }))
+                                            .flex().items_center().justify_center().size(px(28.0)).flex_shrink_0()
+                                            .rounded_md().hover(|s| s.bg(rgb(BG_SUBTLE())))
+                                            .cursor_pointer()
+                                            .child(crate::icons::control_icon("menu").size(px(14.0)))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.harness_rail_collapsed = !this.harness_rail_collapsed;
+                                                this.harness_menu = None;
+                                                cx.notify();
+                                            })))
+                                    })
+                                    .when(!is_harness && !self.visible_left, |bar| {
                                         bar.child(
                                             div()
                                                 .id("btn-header-hamburger-expand").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ACTIVE_ROW())))
@@ -298,7 +325,7 @@ impl GlobalChatApp {
                                             .child(
                                                 div()
                                                     .id("btn-header-palette").focusable().tab_stop(true).focus(|s| s.bg(rgb(BG_ROW_HOVER())))
-                                                    .tooltip(simple_tooltip("Theme, accent color & density"))
+                                                    .tooltip(simple_tooltip(if is_harness { "Theme and accent color" } else { "Theme, accent color & density" }))
                                                     .relative()
                                                     .cursor_pointer()
                                                     .flex()

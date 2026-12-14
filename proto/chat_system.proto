@@ -391,6 +391,148 @@ message RegisterParticipantResponse {
   Participant participant = 1;
 }
 
+// =============================================================================
+// 7. Built-In Harness Engine RPCs
+// =============================================================================
+//
+// The Harness workspace has its own records. A provider is one configured
+// inference provider: its own wire dialect, endpoint, model list and
+// credential reference. An agent is one Harness agent. A run is one execution
+// of an agent, in a standalone scope or delegated from a room.
+
+message HarnessProvider {
+  string id = 1;
+  string route_key = 2;                 // Engine route key
+  string display_name = 3;
+  string api = 4;                       // Wire dialect
+  string base_url = 5;
+  repeated string models = 6;
+  string credential_ref = 7;            // Name of an entry in the OS credential store
+  optional bool enabled = 8;            // Unset means enabled
+  string template_key = 9;              // Catalog entry this provider was created from
+}
+
+message HarnessAgent {
+  string id = 1;
+  string display_name = 2;
+  string provider_id = 3;
+  string model_id = 4;
+  string workspace_path = 5;
+  string instructions = 6;
+  repeated string skills = 7;
+  repeated string tool_allowlist = 8;
+  string approval_policy = 9;          // never | ask | always. Unset means ask.
+  optional bool enabled = 10;          // Unset means enabled
+}
+
+message HarnessRun {
+  string id = 1;
+  string agent_id = 2;
+  string session_id = 3;
+  string engine_session_id = 4;
+  string room_id = 5;
+  string state = 6;                     // QUEUED | RUNNING | AWAITING_APPROVAL | COMPLETED
+                                        // | FAILED | CANCELLED | RECOVERY_REQUIRED
+  string prompt_text = 7;
+  string result_text = 8;
+  string error_message = 9;
+  int64 created_at_ms = 10;
+  int64 updated_at_ms = 11;
+}
+
+message ListHarnessProvidersRequest {}
+
+message ListHarnessProvidersResponse {
+  repeated HarnessProvider providers = 1;
+}
+
+message UpsertHarnessProviderRequest {
+  HarnessProvider provider = 1;
+  string provider_id = 2;               // Empty creates a new provider
+}
+
+message UpsertHarnessProviderResponse {
+  HarnessProvider provider = 1;
+}
+
+message DeleteHarnessProviderRequest {
+  string provider_id = 1;
+}
+
+message DeleteHarnessProviderResponse {
+  bool deleted = 1;
+}
+
+message ListHarnessAgentsRequest {}
+
+message ListHarnessAgentsResponse {
+  repeated HarnessAgent agents = 1;
+  string default_workspace_path = 2;
+}
+
+message UpsertHarnessAgentRequest {
+  HarnessAgent agent = 1;
+  string agent_id = 2;                  // Empty creates a new agent
+}
+
+message UpsertHarnessAgentResponse {
+  HarnessAgent agent = 1;
+}
+
+message DeleteHarnessAgentRequest {
+  string agent_id = 1;
+}
+
+message DeleteHarnessAgentResponse {
+  bool deleted = 1;
+}
+
+message StartHarnessRunRequest {
+  string agent_id = 1;
+  string prompt = 2;
+  bool resume = 3;                      // Continue a saved session instead of starting a new one
+  string room_id = 4;                   // Empty runs the agent standalone
+  string parent_message_id = 5;
+  string session_id = 6;                // With resume, select a saved session. Empty selects the newest.
+  HarnessSessionLaunch launch = 7;      // Start a standalone session from a configured model.
+}
+
+message HarnessSessionLaunch {
+  string provider_id = 1;
+  string model_id = 2;
+  string workspace_path = 3;            // Empty uses the engine's default workspace.
+}
+
+message StartHarnessRunResponse {
+  HarnessRun run = 1;
+  HarnessAgent agent = 2;               // The profile bound to this run, including an automatic solo profile.
+}
+
+message GetHarnessRunRequest {
+  string run_id = 1;
+}
+
+message GetHarnessRunResponse {
+  HarnessRun run = 1;
+}
+
+message ListHarnessRunsRequest {
+  string agent_id = 1;
+  string room_id = 2;
+}
+
+message ListHarnessRunsResponse {
+  repeated HarnessRun runs = 1;
+}
+
+message StopHarnessRunRequest {
+  string run_id = 1;
+}
+
+message StopHarnessRunResponse {
+  HarnessRun run = 1;
+}
+
 service ChatOrchestrator {
   rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
   rpc ListRooms(ListRoomsRequest) returns (ListRoomsResponse);
@@ -403,5 +545,15 @@ service ChatOrchestrator {
   rpc SubmitToolApproval(SubmitToolApprovalRequest) returns (SubmitToolApprovalResponse);
   rpc EmergencyStopAll(EmergencyStopAllRequest) returns (EmergencyStopAllResponse);
   rpc IngestMedia(stream IngestMediaChunk) returns (IngestMediaResponse);
+  rpc ListHarnessProviders(ListHarnessProvidersRequest) returns (ListHarnessProvidersResponse);
+  rpc UpsertHarnessProvider(UpsertHarnessProviderRequest) returns (UpsertHarnessProviderResponse);
+  rpc DeleteHarnessProvider(DeleteHarnessProviderRequest) returns (DeleteHarnessProviderResponse);
+  rpc ListHarnessAgents(ListHarnessAgentsRequest) returns (ListHarnessAgentsResponse);
+  rpc UpsertHarnessAgent(UpsertHarnessAgentRequest) returns (UpsertHarnessAgentResponse);
+  rpc DeleteHarnessAgent(DeleteHarnessAgentRequest) returns (DeleteHarnessAgentResponse);
+  rpc StartHarnessRun(StartHarnessRunRequest) returns (StartHarnessRunResponse);
+  rpc GetHarnessRun(GetHarnessRunRequest) returns (GetHarnessRunResponse);
+  rpc ListHarnessRuns(ListHarnessRunsRequest) returns (ListHarnessRunsResponse);
+  rpc StopHarnessRun(StopHarnessRunRequest) returns (StopHarnessRunResponse);
 }
 

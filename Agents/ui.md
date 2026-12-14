@@ -367,6 +367,14 @@ browser connection remains available for inspection. A live tab check
 confirmed the provider notice and the new extractor result. No account
 details or authenticated browser screenshots were saved.
 
+### Grok notices alongside a reply (2026-12-13)
+
+The reply card can show a finished Grok answer even when its browser tab
+also shows a usage-limit notice. If Common receives no finished answer,
+the card describes the notice it observed for the delivery. **Inspect**
+remains available. The behavior was reproduced with an Edge fixture. The
+user supplied the original screenshot, and no new screenshot was captured.
+
 ### VS Code / Copilot reconnect (2026-12-12)
 
 In **Invite → AI teammate → MCP**, select **VS Code / Copilot** and
@@ -397,52 +405,15 @@ and can be resumed by Common. **Run older queued tags** is available
 separately. The editor MCP setup can still read room messages on a
 user-started turn. No new screenshot was captured.
 
-### PLANNED — DeepSeek Harness (2026-12-12, not implemented)
+### PLANNED — Suwon-si with a built-in DeepSeek engine (2026-12-13)
 
-Nothing in this section has been built or captured. It records the presentation
-work the fully integrated DeepSeek Harness plan expects, so the backlog is not
-lost. Plan: [the DeepSeek Harness integration plan](external_agent_execution_deepseek_harness.md).
-
-- **Invite → AI teammate → MCP**: a **DeepSeek Harness** client card beside
-  Codex, Antigravity and Claude Code, its reload instruction (the harness
-  `acp` profile disables hot reload, so a restart is required), and a
-  connected check that reports the harness's own room-access result.
-- **Automatic execution**: a **DeepSeek Harness** provider entry beside Codex
-  CLI and Antigravity CLI, its own workspace and executable pickers, and a
-  **tool profile** choice between *Full workspace* and the stricter *Managed*
-  profile.
-- **Room timeline**: the existing native approval card serves harness-origin
-  tool calls unchanged, because the card is driven by the shared
-  `tool_call_updated` event. The only planned change is the card's caller
-  line, which currently prints a raw participant id and should resolve the
-  participant's handle instead.
-- **Room inspector**: the harness's provider and model entries alongside the
-  existing model rows.
-
-### PLANNED — Common Chat merged with DeepSeek Harness (2026-12-12, not implemented)
-
-Nothing in this section has been built or captured. It records the presentation
-work the merge program expects. Plan:
-[the merge plan](harness_merge_deepseek.md); the provider track that forms its
-Phase 0 is [the integration plan](external_agent_execution_deepseek_harness.md).
-
-- **Skill catalogue**: a new surface listing the skills a runtime agent may
-  load, so the operator can see that the Common room contract is available to
-  harness agents (and to every delegated child) without Common injecting an
-  instruction into each prompt.
-- **Question card**: a new native card for the harness's native user-question
-  flow, answering it in place the way the approval card answers a tool call.
-- **Run cards**: a delegated subagent appears as a run card attributed to the
-  calling participant, never as a new author, so provenance stays intact.
-- **Plan, goal and schedule surfaces**: the harness's native plan, goal and
-  schedule state rendered alongside Common's existing scheduled-message and
-  activity surfaces.
-- **Agent teams as rooms**: a room whose participants are a team's members,
-  with the shared task board in the inspector's Activity tab.
-- **Approval card**: reused unchanged for harness-origin tool calls, because it
-  is driven by the shared tool-call update event. The planned change is the
-  caller line, which currently prints a raw participant id instead of the
-  participant's handle.
+One header switch will move between **Chat room** and **Harness**. Chat room
+shows replies and approved tool work from that room. Harness supports its
+own agent setup, workspaces, sessions, and private run history. A room can
+call a permitted Harness tool or agent and link to the authorized work.
+Switching views preserves the current room or task and active runs. The
+run surfaces and agent setup remain planned, with runtime verification pending.
+[Current merge plan](external_agent_execution_deepseek_harness.md)
 
 ## 2026-12-09 Dark-Default Polish, Live Agent Status, Message Edit/Regenerate & Thread Drawer
 
@@ -568,3 +539,55 @@ preferences. Shared Context file controls show inclusion in desktop
 agent prompts. If the room changes during folder selection or scanning,
 Common asks the operator to select the files again in the intended room.
 The native GPUI window and UI contracts passed. No new screenshot was captured.
+
+### Solo Harness and Chat room mode separation (2026-12-13)
+
+The top-left **Suwon si** menu opens **Chat room** or **Harness**. Solo
+Harness has its own navigation, composer, recent sessions, and details
+panel. Chat room has its own room controls and shortcuts.
+
+In **Providers**, use **Add provider** to save an endpoint, API format,
+model IDs, and optional saved credential name. In **Agents**, use **Add
+agent** to save an optional profile with its own model and instructions.
+**New session** opens the centered composer in Standard mode. **Start session**
+opens a fresh session. Select a saved session from the sidebar to read
+its **Conversation**, review actual run status and timing in **Activity**,
+or send a follow-up through **Continue session**. **Details** shows the
+selected run and its session ID. **Stop this run** stops the active run
+for that agent. **Refresh** reloads the saved records. Compact windows
+have a **Sessions** button and show details inline.
+
+The Windows release launched against an isolated backend with synthetic
+sessions. See the F29 session workspace record for verification results
+and visual evidence status.
+
+### Harness reference layout (2026-12-13)
+
+Harness uses a compact title bar, a collapsible workspace rail, and a
+centered composer in the new-session view. The rail groups saved sessions
+by workspace and shows their latest activity. Use its search icon to find
+a session and its plus icon to choose and save a folder in the native
+picker. The workspace menu above the composer also offers **Add workspace**.
+
+The workspace and mode selectors open beneath their buttons. Standard
+mode starts with **Default workspace**. The model settings open above
+the toolbar and offer a searchable list grouped by enabled provider.
+If only one configured model is available, the composer selects it
+automatically. User selections persist across launches. The mode
+menu offers saved agent profiles for the selected workspace. The
+composer plus menu opens provider and agent settings or copies the
+conversation from an open session. The arrow and Ctrl+Enter send the
+prompt when a model is selected.
+
+The top-right tools button opens the Start panel. Ctrl+Alt+B also opens
+it while the composer has focus. Workspace
+files opens the current folder in File Explorer. New terminal opens a
+Windows shell in that folder. Browser takes an HTTP or HTTPS address
+and opens it in the system browser. More tools links to Providers,
+Agents, and Run history.
+
+Conversation and Activity appear under the session title. Activity
+offers duration and turn views, search, and a selected-run inspector.
+Run history shows private runs across workspaces. The session menu
+copies the conversation as Markdown, the session ID, or the workspace
+path. The workspace-write indicator reflects the built-in engine policy.

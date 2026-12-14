@@ -2052,16 +2052,24 @@ async fn test_regression_i_real_edge_guest_dom_rejection_all_12_providers() {
             assert_eq!(snapshot["found"], expected.is_some());
             assert_eq!(snapshot["text"], expected.unwrap_or_default());
         }
-        client.eval_json(r#"document.body.innerHTML = '<div class="response-content-markdown"><p>Previous answer</p></div><div role="status" data-testid="usage-limit-notice">Free tier limit reached</div>'; JSON.stringify({ready:true})"#)
-            .expect("synthetic Grok quota notice");
-        let limited = client.eval_json(&read_grok).expect("Grok quota snapshot");
-        assert_eq!(limited["success"], false);
-        assert_eq!(limited["error_code"], "provider_usage_limit");
-        assert_eq!(limited["found"], false);
+        client.eval_json(r#"document.body.innerHTML = '<div class="response-content-markdown"><p>Previous answer</p></div><div class="response-wrapper"><div data-testid="usage-limit-notice">Free tier limit reached</div></div>'; JSON.stringify({ready:true})"#)
+            .expect("synthetic Grok quota notice after an older answer");
+        let baseline = client.eval_json(&read_grok).expect("Grok quota baseline");
+        assert_eq!(baseline["usage_limit_notices"], serde_json::json!(["Free tier limit reached"]));
+        assert_eq!(baseline["text"], "Previous answer");
+
+        client.eval_json(r#"document.body.insertAdjacentHTML('beforeend', '<div class="response-content-markdown"><p>New answer</p></div>'); JSON.stringify({ready:true})"#)
+            .expect("synthetic new answer beside the quota notice");
+        let answered = client.eval_json(&read_grok).expect("Grok reply with quota notice");
+        assert_eq!(answered["usage_limit_notices"], baseline["usage_limit_notices"]);
+        assert_eq!(answered["text"], "New answer");
+        assert_eq!(answered["found"], true);
+
         client.eval_json(r#"document.querySelector('[data-testid="usage-limit-notice"]').hidden = true; JSON.stringify({ready:true})"#)
             .expect("hide synthetic Grok quota notice");
         let cleared = client.eval_json(&read_grok).expect("Grok snapshot without active quota notice");
-        assert_eq!(cleared["text"], "Previous answer");
+        assert_eq!(cleared["usage_limit_notices"], serde_json::json!([]));
+        assert_eq!(cleared["text"], "New answer");
         eprintln!("Verified Grok response extraction and visible usage-limit detection in the local Edge fixture.");
     } else {
         let _ = child.kill();

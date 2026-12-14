@@ -2191,6 +2191,12 @@ pub struct PersistedUiPrefs {
     pub right_sidebar_open: bool,
     #[serde(default)]
     pub workspace_mode: crate::types::WorkspaceMode,
+    #[serde(default)]
+    pub harness_workspaces: Vec<String>,
+    #[serde(default)]
+    pub harness_workspace: Option<String>,
+    #[serde(default)]
+    pub harness_model: Option<(String, String)>,
 }
 
 impl Default for PersistedUiPrefs {
@@ -2200,6 +2206,9 @@ impl Default for PersistedUiPrefs {
             left_sidebar_rail: false,
             right_sidebar_open: true,
             workspace_mode: crate::types::WorkspaceMode::ChatRoom,
+            harness_workspaces: Vec::new(),
+            harness_workspace: None,
+            harness_model: None,
             appearance: crate::theme::Appearance::Dark,
             theme_palette: crate::theme::ThemePalette::MidnightViolet,
             accent: crate::theme::AccentColor::Violet,

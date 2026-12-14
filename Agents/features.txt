@@ -390,11 +390,9 @@ The backend suite passed 50 tests with three skipped. The desktop suite
 passed 94 tests with four ignored. The Windows release executable linked and
 was staged for the existing launcher because Common was running.
 
-F17 DeepSeek Harness integration — PLANNED, NOT IMPLEMENTED (2026-12-12)
-No Common source change has been made. Nothing in this record has been
-executed or verified at runtime. This record is the provider integration
-track inside the larger merge program recorded as F18; the merge plan is
-the parent and supersedes it as the framing document.
+F17 DeepSeek Harness external-provider proposal — HISTORICAL (2026-12-12)
+This proposal was never implemented. It is retained as research. The
+current direction is F18 and Agents/external_agent_execution_deepseek_harness.md.
 The official upstream repository
 `deepseek-ai/deepseek-harness` was cloned read-only to
 `C:/Users/Anurag/Desktop/ai/deepseek-harness` outside the Common working tree
@@ -444,8 +442,8 @@ under Common's control. The residual gap is recorded rather than hidden: the
 harness confines writes but not reads, and its Windows sandbox reports partial
 enforcement, so a stricter managed profile and a dedicated low-privilege
 provider-host account are the planned mitigations.
-Full plan, upstream contract, change list, milestone order, verification plan,
-risks and open questions: Agents/external_agent_execution_deepseek_harness.md.
+Previous plan, upstream contract, and verification proposal in Git:
+128a7a3e7bce:Agents/external_agent_execution_deepseek_harness.md.
 Gaps: every runtime behaviour. No harness process has been launched, no test
 has been executed, and no screenshot has been captured for this feature.
 On 2026-12-12, the Cargo release build was run for this documentation-only
@@ -465,7 +463,16 @@ launcher, so no stale binary was left staged. No source file was changed by
 this plan, so the build result reflects the concurrent working tree rather
 than anything in this record.
 
-F18 Common Chat merged with DeepSeek Harness — PLANNED, NOT IMPLEMENTED (2026-12-12)
+F18 Suwon-si with built-in DeepSeek execution — PLANNED (2026-12-13)
+Suwon-si will build and ship the pinned DeepSeek engine with the app.
+One switch lets users work in Chat room or Harness independently.
+Harness has its own agent setup, sessions, and run history. Room agents
+can request scoped Harness tools or delegate to a configured Harness
+agent with permission. Both modes share backend governance and Stop all.
+Source import, Windows packaging, and merged runtime verification are pending.
+Current plan: Agents/external_agent_execution_deepseek_harness.md.
+
+Historical F18 protocol-level study (2026-12-12)
 No Common source change has been made and nothing has been executed or
 verified at runtime. The operator's goal is to merge Common Chat with
 DeepSeek Harness into one combined, maximally capable harness.
@@ -537,8 +544,8 @@ preset plus the operator's approval card; and a delegated child's tool calls
 are not approvable by Common.
 Full architecture, the three seams, the mapping contract, the phase plan,
 the verification plan, the risks and the open decisions:
-Agents/harness_merge_deepseek.md. The provider integration track that forms
-Phase 0: Agents/external_agent_execution_deepseek_harness.md.
+Agents/harness_merge_deepseek.md. The former provider track is preserved
+in Git at 128a7a3e7bce:Agents/external_agent_execution_deepseek_harness.md.
 Gaps: every runtime behaviour. No harness process has been launched, no test
 has been executed, and no screenshot has been captured for this feature.
 
@@ -618,6 +625,32 @@ ignored. The explicit local Edge run passed visible and hidden notice
 checks along with normal reply extraction. No new screenshot was saved.
 The Windows release linked and was staged while Common was open. The
 staged executable's SHA-256 matched the fresh Cargo output.
+
+F04 Grok replies alongside usage-limit notices, 2026-12-13
+Launch room message 232 had a failed Grok reply at sequence 233. The
+failure came from polling after submission, when any visible quota notice
+could stop Common before it checked for a new answer. The screenshot shows
+a solo Grok answer alongside the room error. The saved record lacks enough
+provider evidence to determine whether the specific room turn was rejected.
+Common now records notices alongside reply text. A fresh notice can stop a
+quiet turn after ten consecutive polls. Generation and a fresh reply keep
+the turn open for normal completion checks. If a pre-existing notice remains
+at timeout, the card reports the observation and missing reply. Common makes
+one submission per turn.
+An unsigned-in Edge fixture reproduced the old error with a valid answer
+and a visible notice together. The updated extractor returned the answer
+and observed the notice separately, including when the page showed only a
+notice. No new live provider request or screenshot was made.
+The full Rust suite passed 107 tests with four opt-in tests skipped by
+default. Three explicit Edge tests passed, covering the notices, guest
+login detection for all 12 web providers, Grok composer behavior, and
+structured reply extraction. Cargo linked the Windows release. The open
+Common window locked the installed file, so the verified new executable
+was staged for the launcher. Its SHA-256 matches the Cargo output.
+For a signed-in check, open the updated Common through run_global_chat.bat
+and send a fresh Grok mention in Launch room. A finished answer should
+appear once. If Grok shows a notice and supplies no reply, the failure card
+should report both facts. Inspect opens the Grok browser window.
 
 F06 VS Code / Copilot workspace reconnect, 2026-12-12
 The reported Launch room tag reached the pending queue at room sequence
@@ -820,6 +853,201 @@ F20 verification on 2026-12-12 (Top bar participants/Stop removal):
   - `cargo build --manifest-path frontend\Cargo.toml --release --bin global-chat-frontend` (`task-1847`) -> compiled and linked `32,602,624`-byte `global_chat_frontend.exe` (`2026-12-12T12:30:45.0884003+05:30`) before returning `Access is denied. (os error 5)` replacing locked `frontend/target/release/global-chat-frontend.exe`; staged to `frontend/target/release/global-chat-frontend.exe.pending` (SHA-256 `677D30BFC483300950948D39124116D3EF19EE59E627FFE7ED49A6CE332616E1`).
   - Isolated 1500ms smoke launch (`frontend\target\release\build\global-chat-frontend\da3d9fdf314ce9ee\out\global_chat_frontend.exe`, SHA-256 `677D30BFC483300950948D39124116D3EF19EE59E627FFE7ED49A6CE332616E1`) passed (`SMOKE_PID=33280 SMOKE_ALIVE=True`).
 - Missing Evidence & Unrun Checks: Live visual check in the desktop window is pending closing the running Common app and relaunching `.\run_global_chat.bat` so `.pending` promotes; `cargo clippy` was not run.
+
+### [F29] Built-in DeepSeek Harness engine — source import, provider catalog, run supervision and Harness workspace (2026-12-13)
+- Behavior & Files Modified:
+  - `third_party/deepseek-harness/`: New tracked import of the upstream DeepSeek Harness engine at commit `741a7ae1a55f760398cf93ae3fd9dbd97cb07e90` (tag `dsh-v0.3.0-alpha.1`, MIT). Provenance, scope, verification and local-patch rules are recorded in `third_party/DEEPSEEK_HARNESS_IMPORT.md`.
+  - `backend/suwon_engine/providers.py`: Catalog of inference providers. Each local runtime (llama.cpp, LM Studio, Ollama, vLLM, SGLang, MLX LM, Docker Model Runner, Lemonade, Unsloth Desktop, Draw Things) and each hosted API (DeepSeek, Anthropic, OpenAI, Gemini, OpenRouter, Groq, Together, Moonshot, Zhipu, minimax, xAI) is a separate record with its own wire dialect, endpoint, model list and credential reference. No provider is auto-selected and no provider is a fallback.
+  - `backend/suwon_engine/patch.py`: Minimal YAML emitter for the engine's composition overlay. No new dependency.
+  - `backend/suwon_engine/protocol.py`: Client half of the engine's newline-delimited JSON-RPC wire. Answers the server's requests while its own request is pending, ignores malformed lines, turns error frames into typed failures.
+  - `backend/suwon_engine/processes.py`: Supervises the engine as a private child process. The child runs from the authorized workspace with a scrubbed environment: the operator's own API-key variables are removed, and only the selected provider's secret is added, under a name that contains `KEY`.
+  - `backend/suwon_engine/store.py`: Storage for providers, agents, session bindings, runs and engine approvals.
+  - `backend/suwon_engine/engine.py`: Run admission, session binding, new/continue, result correlation, approval bridging and the three stop levels.
+  - `backend/suwon_engine_schema.sql`: Additive migration 1005. `harness_providers`, `harness_agents`, `harness_sessions`, `harness_runs`, `harness_tool_calls`, `harness_tool_approvals`.
+  - `backend/suwon_engine_session_history.sql`: Additive migration 1006. A scope keeps every session that has run history: the single-binding index becomes an index over newest-first, and a unique index over the owner, agent, scope and engine identity replaces it. **Continue** therefore selects the newest session in the scope, and starting fresh adds another binding rather than discarding the old one. The room-scoped `tool_calls` table requires a room and a message, which a standalone Harness run does not have, so engine approvals are owner-scoped and carry the run they belong to. `harness_tool_calls.args_bound` records whether the exact call arguments came with the request.
+  - `backend/mcp_credentials.py`: Added the `Common/EngineLLM/` credential namespace with `save_llm`, `load_llm` and `delete_llm`. Model secrets never enter the database, a message, a log or a transcript.
+  - `backend/collaboration.py`: Migration 1005 applied through the existing checksum-verified, backup-first migration path.
+  - `backend/server.py`: Ten gRPC accessors for the Harness records, and `EmergencyStopAll` now also stops the engine's own work.
+  - `backend/run_backend.py`: The engine supervisor is created at startup and reclaims its child processes at shutdown.
+  - `proto/chat_system.proto`: `HarnessProvider`, `HarnessAgent`, `HarnessRun` and ten accessors.
+  - `frontend/src/components/harness.rs`: The Harness workspace now shows the configured providers, the agents, the task editor, New task and Continue session, and the run list with a Stop this run control. The placeholder "Agent Harness" canvas is gone.
+  - `frontend/src/state.rs`, `frontend/src/types.rs`, `frontend/src/actions.rs`: Harness records, commands and events.
+- Usage:
+  - Configure a provider in the Harness scope: one row per provider, with its own dialect (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-generative-ai`), endpoint, model list and credential reference.
+  - Configure an agent: name, provider, model, workspace folder, instructions, skills, tool allowlist and approval policy (`never`, `ask`, `always`).
+  - In the Harness workspace, type a task and press New task for a fresh engine session, or Continue session to restore the agent's saved session. The run list shows the state and the result; Stop this run stops it.
+- Verification & Actual Results:
+  - Import check: every tracked upstream blob in scope was hashed and compared. `21452 / 21452` files present, `21438` byte-identical, `164.2 MB` of content verified. The 14 remaining differences are 11 upstream symbolic links materialized as regular files (Windows cannot create them) and 3 `.cmd` files carrying the CRLF working-tree form that upstream's own `.gitattributes` specifies. One upstream file with a non-ASCII name was restored from its blob.
+  - `CI=true pnpm install --frozen-lockfile` in `third_party/deepseek-harness` -> `Done in 1m 22.2s using pnpm v11.28.5` (`exit 0`). The frozen install proves the import and the byte-identical upstream lockfile describe the same dependency graph. `CI=true` is required so the upstream `postinstall` does not install upstream git hooks into this repository.
+  - `CI=true pnpm run build:artifacts` -> `run-gates: 9 passed, 0 failed, 0 skipped in 134.33s`, `build: recorded 459 client artifact(s)` (`exit 0`), producing `third_party/deepseek-harness/apps/cli/lib/bin.js`.
+  - Live engine run, 2026-12-13, against the bundled engine with a local OpenAI-compatible provider (`gpt-oss:20b`), engine session `suwon-probe-b88611e903ba`:
+    - New session: `initialize` -> `{"serverInfo":{"name":"deepseek-harness-sdk-runtime","version":"0.0.1"}}`; `session/prompt` -> receipt `{"messageId":"82520815-cb69-4b16-a263-2c8fa2493ad3"}`; `session/wait` -> `{}`; committed `assistant/message` for turn 1 with usage `{"inputTokens":55,"outputTokens":54,"totalTokens":2104,"cacheReadTokens":1995}` and the provider's own response id.
+    - Continue session: a **new** engine process over the same engine home ran `session/resume` -> `{}`, then `session/prompt` and `session/wait` -> `{}`, and committed `assistant/message` for turn 2 with the model's answer `CONTINUE_OK` and usage `{"inputTokens":5,"outputTokens":24,"totalTokens":2074,"cacheReadTokens":2045}`. A saved session therefore survives an engine restart.
+    - Completion is established from the committed assistant message and the wait barrier, never from the prompt receipt.
+  - End-to-end over the real gRPC surface, 2026-12-13: the backend was started on a free loopback port and the generated gRPC client was used to configure a provider (`UpsertHarnessProvider` -> route `suwon-ollama-ae00f3`, models `['gpt-oss:20b']`), configure an agent (`UpsertHarnessAgent` -> enabled, policy `ask`), list the agents (1), start a run (`StartHarnessRun` -> `RUNNING`, engine session `suwon-ca56a0fabd4545c0b71d346b7259cd97`), and follow it with `GetHarnessRun` until it settled at `COMPLETED` with the model's own answer as the run result. `ListHarnessRuns` returned the run.
+  - `python -m unittest test_suwon_engine test_suwon_engine_rpc` in `backend/` -> `Ran 45 tests in 4.541s`, `OK` (`exit 0`). Covers the provider catalog (every provider is separately configurable, routes are namespaced, an incomplete route is refused, a dialect that needs a credential is refused without one), the overlay emitter, the wire client (result, error frame, server request during a pending request, malformed line), the migration and tables, the store round trips, the admission rules, the result correlation including a failed turn, the ten gRPC accessors, and credential isolation (a keyless OpenAI-compatible route receives a placeholder rather than a host key, a route that needs a real credential receives nothing without one, and the engine environment drops the host's own API-key variables).
+  - `cargo check --offline --bin global-chat-frontend` in `frontend/` -> `Finished dev profile` (`exit 0`).
+  - `cargo build --offline --release --bin global-chat-frontend` in `frontend/` -> `Finished release profile [optimized]` (`exit 0`). The linked `frontend/target/release/global-chat-frontend.exe` is `34,177,024` bytes, SHA-256 `52226466633D7B53D8FA36ABF8C65FCDDD15A22769D7EF8F4AEDD1F480A093BB`. No `.pending` staging was needed: no running desktop held the file. An isolated 1500ms smoke launch of the freshly linked executable passed (`SMOKE_PID=61900 SMOKE_ALIVE=True`).
+  - The full backend suite `python -m unittest discover -p "test_*.py"` in `backend/` -> `Ran 106 tests in 20.759s`, `OK (skipped=4)` (`exit 0`). The additive migration is applied by the existing startup path, so every existing backend test exercises it.
+  - `cargo test --offline --no-fail-fast` in `frontend/` -> `111 passed, 0 failed, 4 ignored` (`exit 0`): `src/lib.rs` 10/10, `src/main.rs` 10/10, `architecture_upgrade_tests` 8/8 + 1 ignored, `composer_reactions_schedule_tests` 7/7, `gpui_lifecycle_tests` 2/2, `harness_workspace_tests` 4/4, `persistence_and_rendering_tests` 8/8 + 1 ignored, `repair_verification_tests` 6/6, `security_regression_tests` 3/3, `ui_elevation_tests` 24/24, `webview_server_tests` 29/29 + 2 ignored.
+  - `frontend/tests/harness_workspace_tests.rs` (new): asserts that the Harness view offers the Providers, Agents, New task, Continue session, Stop this run and Switch to Chat room controls, that it starts a new session and a continued session through distinct paths, that it never pairs a hidden element with a hover-driven display, and that the four Harness backend commands are handled.
+- Missing Evidence & Unrun Checks:
+  - **NOT TESTED**: no live screenshot of the Harness workspace. The view compiles and is wired to real backend records, but it has not been seen in the running desktop.
+  - **NOT TESTED**: a clean Windows install with the engine resolved from the installed package. The engine currently resolves from `third_party/deepseek-harness`; the installed-package path (`<app>/engine`) is implemented in `backend/suwon_engine/processes.py` but no packaged build has exercised it.
+  - **BLOCKED**: the upstream engine is a Node application. Shipping it inside the Windows package needs a bundled Node runtime and the built engine artifact. Upstream's own `prepare:primary-runtime` path downloads a pinned Node and Python distribution; that packaging step has not been done here.
+  - **NOT IMPLEMENTED**: the room tool-access path (a room agent asking the engine for a scoped tool), delegation from a room to a configured Harness agent, and sharing a Harness result into a room. The gRPC surface accepts a `room_id` and a `parent_message_id`, and the storage supports both scopes, but no room caller produces a request yet.
+  - **NOT IMPLEMENTED**: argument-bound approvals. The engine's public wire carries a tool name, an optional call id and a free-text reason, not the arguments. `harness_tool_calls.args_bound` stays `0` for those requests, and the approval is recorded as offered rather than hash-bound. Closing this needs the first-party policy hook in the engine source.
+  - **NOT IMPLEMENTED**: a run-scoped cancel. The engine's public wire has no per-prompt cancel, so Stop this run stops the engine instance that owns the session. Termination is confirmed from the process exit; a session that cannot be terminated would be fenced and marked `RECOVERY_REQUIRED`.
+  - `cargo clippy` was not run.
+
+F29 independent verification and Solo Harness UI, 2026-12-13
+Use the top-left Suwon si menu to switch between Chat room and Solo
+Harness. Chat navigation, drawers, composer, and chat shortcuts stay in
+Chat room. Add provider and Add agent save to the backend from Solo
+Harness. Runs display their state and result with a stop control while
+active. Switching preserves the selected agent and task draft.
+Migration 1006 keeps the old session bindings and run history. An upgrade
+fixture preserved an existing 1005 run and session. New task
+uses a fresh engine session. Continue reuses its saved session ID. Stop
+this run records cancellation after the owning process exits. A failed
+turn does not reuse an earlier answer.
+The Windows release built and was inspected with an isolated database.
+The visible UI switched both ways, saved a local provider and agent, and
+showed a completed Ollama run. No screenshot file was saved. The running
+model returned an unrelated answer, so prompt-following remains open.
+The isolated authenticated gRPC probe used engine session
+suwon-913e2f835e664c6ca5104b71404cae67 for runs ad4ebe5162384a1faf65dc6b1e59e29d
+and 3902f2a7fb9c47c1beec6f7eb8c187f2. Both completed in 9.03 and 8.34
+seconds. Emergency stop ended the first process. Continue used a new
+process while retaining the same engine and database session IDs and
+both run records. A fresh session also completed. Stop this run set
+5f3f3254cabf46a796be629cee79dc89 to CANCELLED with confirmed process exit.
+An actual engine run against a local test endpoint that returned HTTP 401
+stored FAILED with an empty result in 3.14 seconds.
+The model failed the recall check despite the restored session identity.
+The input reached the local Ollama endpoint. A control request that grouped
+the adjacent user messages still missed the test word.
+The independent hash scan found 21,452 files and 21,438 exact matches.
+Frozen offline install passed. The artifact build passed 9 of 9 gates on
+retry after a Windows rename error. Git ignores 12 of the imported source
+or fixture files, so clean-checkout completeness still requires attention.
+The final Rust suite passed 111 tests with four ignored. The backend
+suite passed 102 with four skipped, including 45 Harness tests.
+Cargo built the final Windows release at 34,177,536 bytes, SHA-256
+E2CE87831B77608591138FEC115E9DBDC4DECB6B8B91F4E1A4865A81E38E4F54.
+The final dark-theme pass confirmed that Solo Harness keeps shared theme
+and accent settings while Chat density stays in Chat room.
+The package install, external room tool access, delegation, sharing,
+and argument-bound approvals remain pending.
+
+F29 native session workspace, 2026-12-13
+The Suwon si menu opens Harness with its own recent session rail,
+provider and agent pages, and centered new-session composer. Saved
+prompts and replies appear in Conversation. Activity uses persisted
+run state and timestamps, and Details opens the workspace, model and
+selected run with a session ID copy action. Provider and agent setup
+use the existing backend commands. Compact windows collapse the session
+list into a button and show run details inline.
+Use New session and Start session to open a fresh conversation. Select
+an older session and use Continue session to send its next turn. The
+RPC validates the selected session's owner, agent and scope. Existing
+clients sending only resume still select the newest binding. The
+current history page uses the existing 50-run fetch.
+All 46 Harness backend tests passed. The selected-session RPC test used
+two standalone bindings and a room binding. It checked the engine resume and prompt targets, the
+newest-session fallback, and rejection of incompatible requests. The
+Windows release built with `cargo build --offline --release --bin global-chat-frontend`
+from `frontend/`, producing a 34,220,544-byte executable with SHA-256
+6CDDD34DB663E37FFDC3C25287B347314C1EF8A31341074A7D8C799F9502E797.
+The Rust suite passed 111 tests with four ignored, including the
+offscreen GPUI window check for the new-session view, saved conversation,
+activity details, provider and agent pages, and the Chat room transition.
+The backend suite passed 103 tests with four skipped after rerunning
+with permission for the existing VS Code test to replace its temporary
+settings file.
+The isolated release launched with seeded runs. Foreground capture
+could not obtain the test window during the desktop check, so manual
+click-through and screenshot evidence are pending. A live model turn
+was outside this verification. Plugin and automation management, raw
+engine traces, and attachment support from the visual references are
+pending.
+
+F29 reference layout revision, 2026-12-13
+Harness now has a compact Suwon-si title bar and a collapsible rail with
+folder groups, recent session ages, and session search. The centered
+composer has separate workspace and model pickers populated from saved
+agent settings. Add workspace opens agent setup with a folder chooser.
+The round send/stop button uses the existing run actions. Ctrl+Enter
+submits through the same path. Conversation and Activity tabs sit under
+the session title. Activity uses stored timestamps for its duration
+strip, offers turn sizing and search, and opens a selected-run inspector.
+Run history lists standalone runs across workspaces. Session actions
+copy Markdown, the workspace path, or the session ID.
+
+Opened an isolated Windows release with two synthetic workspaces and
+three saved runs. Verified the workspace picker, model scoping,
+dismissal by Escape and outside click, the Providers page, and Activity
+row selection. Ctrl+Enter sent a synthetic follow-up to the older
+session. The fixture backend reported that it resumed that session's
+engine ID. The live run used a simulated engine response. Earlier
+in-chat captures show the new-session view, picker, Providers, and
+Activity. No screenshot file was retained. The first visual pass
+exposed an intermittent narrow prompt bubble. The follow-up build
+constrains its width to the conversation pane. The final offscreen
+GPUI test passed. Computer Use was stopped before a second live visual
+check. Separate plugin management, scheduled Harness tasks, attachment
+uploads, raw engine traces, and package installation are pending.
+
+`cargo test --offline --no-fail-fast -j 2` passed 111 tests with four
+ignored. `cargo build --offline --release --bin global-chat-frontend`
+passed in `frontend/`. The Windows executable is 34,014,720 bytes with
+SHA-256 1A5CB2A8982A230B5033946D14AFF079F32AF287EC5A7204BE86A8A4DAB5C217.
+
+F29 Standard mode, workspace picker, and right-side tools, 2026-12-13
+
+This revision changes the workspace and model setup described above.
+Start in Default workspace or use the plus beside Workspaces to pick
+a folder. The composer workspace menu also opens the native picker.
+The model button opens settings above the toolbar. Choose Model for
+the enabled provider model list. A single configured model is selected
+automatically. Standard mode starts a standalone session from the
+selected workspace and provider model. The selected folder and model
+are saved locally. Custom agent profiles remain available in the mode
+menu for their workspace. Existing sessions keep their original model,
+folder, and engine session ID when continued.
+
+The upper-right sidebar button opens Start. Ctrl+Alt+B also opens it
+while the composer has focus. Its cards
+open the current workspace in File Explorer, a Windows shell in that
+workspace, a URL in the system browser, and links to provider settings,
+agents, and run history. The composer narrows with the visible panels.
+The workspace and mode menus align to the bottom of their triggers,
+and the model menus align to the right edge above the model button.
+
+Windows verification started with one synthetic provider, two models,
+and no custom agents. The first message completed and Ctrl+Enter added
+a second completed turn to the same session. Both Add workspace paths
+opened the folder picker. A folder accepted from the rail picker
+appeared in the composer and left rail and persisted after a restart,
+along with its model selection. The final build sent to the added
+folder with the same model already used in Default workspace. The
+fixture database confirmed two completed turns in one default session
+and one completed turn in a separate session in the added folder.
+
+Verified the right toggle, keyboard shortcut with editor focus, More
+tools entries, Browser address field, and File Explorer opening the
+selected synthetic workspace. The terminal and external browser
+launches were not exercised. Inference responses were simulated.
+Effort and agent teamwork controls and embedded terminal and browser
+views remain pending. Safe in-chat verification captures show the
+synthetic composer, workspace menu, completed replies, and Start panel.
+No screenshot file was retained.
+
+The final Windows offline release build passed with executable size
+34,723,328 bytes and SHA-256
+879F9C8D3AE99F4AE97B7761887C41D59F2072DAB0BDDFCBD34B8DFF56E35FA4.
+The frontend suite passed 111 tests with four opt-in Edge tests ignored.
+The targeted Harness backend suite passed 47 tests.
 
 ### [F27] Minimal Centered Empty-Room Hero & 4 Quick-Action Starter Pills (2026-12-12)
 - Behavior & Files Modified:

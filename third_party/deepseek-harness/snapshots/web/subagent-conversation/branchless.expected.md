@@ -1,0 +1,5 @@
+- list:
+  - listitem:
+    - button "completed · continuable example editor {{age}}":
+      - img "completed · continuable"
+      - text: example editor {{age}}

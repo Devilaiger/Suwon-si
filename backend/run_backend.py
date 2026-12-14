@@ -53,6 +53,10 @@ async def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
         raise RuntimeError('Common MCP port is unavailable. Stop the existing Common/terminal server, or set COMMON_HTTP_PORT to a free port before launching.') from error
     service = ChatOrchestratorService(db, storage, orchestrator, owner["id"])
     service.collaboration = collaboration
+    from suwon_engine.engine import EngineSupervisor
+    engine = EngineSupervisor(db)
+    await engine.start()
+    service.engine = engine
     pb2_grpc.add_ChatOrchestratorServicer_to_server(service, server)
 
     listen_addr = f"{host}:{port}"
@@ -92,6 +96,8 @@ async def serve(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
         await http_task
         print("[+] Stopping gRPC server...")
         await server.stop(grace=3.0)
+        # The engine is a child process of this backend. It is reclaimed here.
+        await engine.stop_all()
         await orchestrator.stop(permanent=True)
         await db.close()
         print("[+] Backend shutdown complete.")
